@@ -1,0 +1,163 @@
+# Beyond Runtime AI Guardrails: Why Agent Governance Moves to the Execution Boundary
+
+**By Alexander Scott Lee**  
+**Verbound (pre-incorporation)**  
+*December 2026*
+
+---
+
+Most enterprise agent deployments today rely on a familiar security pattern: wrap a tool-calling model in an external proxy, inspect its inputs and outputs with regex rules or an LLM judge, block suspicious calls, and ship to production.
+
+That pattern is useful as defense-in-depth, and it will remain part of monitoring and content filtering. As the *primary* authority boundary for autonomous agents touching money, production infrastructure, IAM, or regulated data, however, post-hoc runtime filtering has structural limits that worsen as models gain autonomy and workflows grow longer.
+
+Systems security encountered an analogous inflection point decades ago. We did not eliminate memory-safety failures solely by placing regex firewalls in front of `strcpy`; we moved core invariants into type systems, compilers, memory-safe runtimes, and capability-based kernels.
+
+Agent governance faces the same architectural shift: moving hard safety invariants from probabilistic text inspection outside the runtime to deterministic **proof-carrying execution checks** at the execution boundary.
+
+---
+
+## I. Structural Limits of Post-Hoc Wrappers and Request-Level Gateways
+
+External runtime guardrails—and even stateless request-level policy gateways—face five well-documented engineering failure modes when used as the sole enforcement layer for autonomous agents:
+
+### 1. In-Band Control and Data
+A large language model has no hardware-enforced separation between instructions and untrusted data. System prompts, user requests, retrieved documents, tool outputs, and database rows share the same token context. Prompt injection is therefore a structural property of in-band natural-language parsing, not a one-off bug. Placing a second neural network in front of the first to classify attacks adds a useful heuristic signal, but it remains probabilistic against adaptive inputs.
+
+### 2. Compounding Failure Over Long Trajectories
+Production agents rarely execute a single isolated tool call; they run multi-step trajectories across codebases, cloud APIs, and internal records. Under a simple illustrative independent-failure model, even a guardrail with 99.9% per-step reliability yields:
+
+$$0.999^{1000} \approx 36.8\%$$
+
+chance of an error-free 1,000-step run. Real-world failures are correlated rather than strictly independent, which often makes adversarial trajectories even harder to bound with per-step classifiers alone.
+
+### 3. Provenance Laundering Past Static Allowlists
+Even a strong static policy gateway (OPA or Cedar checking schemas, allowlists, and numeric ceilings) inspects only the surface values of a single request. If an untrusted email or web page steers an agent to transfer funds to an *allowlisted* escrow account—or overwrites a privileged `config` record with an untrusted string after a Base64 roundtrip—every static schema and allowlist check passes. Without cryptographic data provenance carried across tool boundaries, the gateway cannot distinguish principal intent from injected data.
+
+### 4. TOCTOU State Drift, Concurrency, and Ambient Authority
+When a gateway inspects a proposed call before execution, the underlying world state can change between inspection and commit (time-of-check to time-of-use), or concurrent workers can race to double-spend a single authorization. Worse, agents frequently hold broad, ambient OAuth or IAM credentials—creating classic confused-deputy exposure whenever untrusted data steers an authorized tool call.
+
+### 5. Unclassified Side Effects and Silent Irreversibility
+Request-level gateways treat a read, a reversible ledger entry, and an irreversible external wire transfer as the same boolean admit/deny decision. When step 4 of a 5-step workflow fails, operators have no deterministic compensating saga—and no hard gate distinguishing reversible mutations from irreversible external commitments.
+
+**The engineering conclusion:** Content filters and static request gateways remain valuable defense-in-depth, but hard blast-radius invariants—provenance, state-root freshness, multi-hop capability attenuation, concurrency safety, and side-effect reversibility—belong at a deterministic execution boundary.
+
+---
+
+## II. Prior Art & Systems Lineage
+
+Verbound does not claim to invent proof-carrying execution or capability security from scratch. Verbound's architecture builds directly on established systems security and recent agent-security research:
+
+- **Proof-Carrying Code (PCC)** (Necula, 1997): untrusted producers generate candidate actions alongside compact, machine-checkable witnesses verified by a small trusted computing base (TCB).
+- **Object-Capability (ocap) Security & Verified Microkernels** (Dennis & Van Horn; seL4): replacing ambient credentials with scoped, unforgeable, attenuate-only capabilities.
+- **Information Flow Control (IFC) & Static Policy Engines** (OPA, AWS Cedar): separating data-flow taint tracking from declarative policy evaluation.
+- **CaMeL (*Defeating Prompt Injections by Design*)** (Debenedetti et al., Google DeepMind / ETH Zurich, 2025 — [arXiv:2503.18813](https://arxiv.org/abs/2503.18813)): separating control and data flows with explicit provenance and capability enforcement for LLM agents.
+- **Design Patterns for Securing LLM Agents against Prompt Injections** (Beurer-Kellner et al., 2025 — [arXiv:2506.08837](https://arxiv.org/abs/2506.08837)): cataloguing structural patterns that constrain agent capabilities by construction.
+- **Proof-Carrying Agent Actions** (*Nature Scientific Reports*, 2026 — [arXiv:2606.04104](https://arxiv.org/abs/2606.04104)): applying proof-carrying verification directly at the agent action boundary.
+
+Verbound's goal is to synthesize this lineage into an open-source, production-grade execution kernel that pairs **single-agent capability and provenance checks (Layer 1)** with **multi-agent causal accountability, effect-classified rollback, and symbolic policy verification (Layer 2 and Layer 3 refinement)**.
+
+---
+
+## III. Layer 1: Proof-Carrying Agency
+
+Layer 1 reframes an executable agent action from a raw JSON tool call to a **witnessed transition**. Conceptually:
+
+$$a : \Sigma(s : S).\,\Pi(h : \text{Hist}(s)).\,\{ b : \text{Act}(s, h) \mid \Phi(s, h, b) \}$$
+
+In concrete systems terms:
+
+- $s : S$ is a committed snapshot (state root or version) of the relevant world state.
+- $h : \text{Hist}(s)$ is the provenance-tracked execution history leading to $s$.
+- $b : \text{Act}(s, h)$ is a proposed concrete side effect (database write, transfer, deployment, IAM mutation).
+- $\Phi(s, h, b)$ is the deterministic policy predicate defining admissible transitions.
+- An executable action is a pair $(b, \pi)$, where $\pi$ is a machine-checkable witness showing $\Phi(s, h, b)$ holds for state $s$ and history $h$.
+
+### Core Engineering Properties
+
+1. **The LLM as an Untrusted Planner, Not an Authority.**  
+   The model proposes plans and candidate actions while holding zero ambient credentials.
+2. **A Small, Isolated Verification Kernel (TCB).**  
+   A minimal, deterministic verifier (modeled today in Python with an out-of-process stdio JSON-RPC boundary; planned in Rust with formal/SMT verification and HSM-backed keys) evaluates witnesses before any actuator fires—no LLM judge in the critical path.
+3. **Scoped, Immutable, Single-Use Capabilities.**  
+   Downstream actuators accept only immutable, single-use capabilities scoped to exact actions, resources, recipients, and amount bounds, with attenuate-only delegation enforced across the full ancestor chain.
+4. **Atomic State-Bound Execution Against TOCTOU.**  
+   Witnesses commit to state root $s$ and ledger head $h$. Verification, execution, state-version advancement, and single-use consumption execute atomically so stale proofs and concurrent double-spend races fail closed.
+5. **Cryptographically Authenticated Data Provenance.**  
+   Ingress boundaries mint HMAC-authenticated provenance tags distinguishing principal-authorized inputs from untrusted external data. Unwrapping and re-wrapping a value without the boundary's secret fails verification. Policies enforce trusted provenance per action (including privileged write payloads such as `write_record.value`).
+6. **Cumulative & Rate-Bounded Budgets (Production Roadmap).**  
+   Production policies extend per-call bounds with sliding-window aggregate and rate-limited budgets so split-call sequences cannot silently bypass spend or blast-radius caps.
+
+---
+
+## IV. Layer 2: Multi-Agent Causal Conservation Laws
+
+Single-agent enforcement is necessary, not sufficient. When enterprises deploy hundreds or thousands of autonomous agents across shared databases, financial workflows, and operational channels, locally compliant actions can compose into fleet-level failures: runaway feedback loops, resource monopolization, irreversible side effects, and loss of causal attribution.
+
+Layer 2 defines four fleet-level invariants enforced at the kernel boundary:
+
+### I-1: Counterfactual Auditability
+Every committed transition preserves structured causal lineage—proof digest, parent hash, before/after state roots, and counterfactual diff—in durable, hash-chained, HMAC-signed storage (SQLite WAL in the Python reference; externally anchored Ed25519 transparency logs in the Rust production target).
+
+### I-2: Reversible Boundary Permeability
+Every registered tool handler declares an explicit `EffectClass`:
+- **`READ_ONLY`**: no mutation, no rollback required.
+- **`COMPENSATABLE`**: must register a deterministic compensating saga handler; rollback executes compensations in reverse order, advances the state version to prevent ABA root reuse, and logs every compensation step.
+- **`IRREVERSIBLE`**: requires a distinct second-principal `ApprovalToken` bound to the exact `(action, args_digest, state_root)`, and explicitly refuses silent rollback once committed.
+
+### I-3: Non-Monopolizable Option-Space
+Shared-resource leases are finite, capacity-bounded, and bound to kernel-authenticated `PrincipalCredential`s (preventing Sybil string spoofing), wired directly into `execute()` so no agent can mutate a lease-managed resource without an active lease. (Multi-principal coalition collusion remains an explicit roadmap item.)
+
+### I-4: Compression Invariance & Layer 3 Monotonic Refinement
+When Agent A summarizes or delegates a policy to Agent B, lossy compression can silently widen bounds or strip provenance checks. Rather than finite-list sampling, Verbound's reference kernel includes an exact symbolic set-and-interval solver over unbounded typed domains that proves exact equivalence `E(P_original) == E(P_compressed)` (I-4) and monotonic refinement `E(P_refined) <= E(P_base)` (Oracle Layer 3), or emits a concrete, self-verified counterexample witness.
+
+---
+
+## V. Long-Horizon Research Context (Layers 3–6)
+
+Layers 1 and 2 stand completely on their own as immediate enterprise infrastructure—no buyer or engineer needs to adopt a long-horizon research agenda to benefit from deterministic execution boundaries today.
+
+Separately, Layers 1 and 2 are informed by a longer-term theoretical research program (**Oracle Governance Theory**, Layers 3–6) exploring what breaks if autonomous systems scale beyond fixed software substrates:
+
+- **Layer 3 (Substrate-Level Constraint Surfaces):** ensuring delegated or refined constraint surfaces remain monotonically non-widening (bridged in the reference kernel via symbolic monotonic policy refinement).
+- **Layer 4 (Reflexive Authorship):** preventing subtle preference capture where compliant systems narrow human decision freedom.
+- **Layer 5 (Inter-Kernel Interoperability):** formal coordination across heterogeneous governance kernels without unilateral takeover.
+- **Layer 6 (Conservation of Distinction):** avoiding degenerate "vacuous safety" where constraints are satisfied only by freezing useful action.
+
+We keep this long-horizon theory explicitly separated from Verbound's commercial engineering roadmap so enterprise evaluations stay grounded strictly in verifiable software.
+
+---
+
+## VI. What Exists Today vs. What Verbound Is Building Next
+
+Ideas without runnable code are easy to dismiss, and prototypes misrepresented as production systems deserve to be dismissed. Here is the exact line between what is live in the repository today and what Verbound is building next:
+
+### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary
+The open-source repository (`proof-carrying-agent-kernel`, Python 3 stdlib, zero external dependencies, 65 passing unit tests with zero warnings, 8/8 3-way benchmark scenarios) implements:
+- Boundary-owned `ProvenanceAuthority` with HMAC-authenticated frozen `TrackedValue`s (rejecting unwrapped/forged provenance) and per-action privileged-argument checks (`write_record.value`);
+- Immutable `CapabilityToken`s and `ActionProof`s with full attenuate-only ancestry walks (including `max_amount` and expiry) and `RLock`-atomic execution preventing concurrent TOCTOU double-spend;
+- Durable SQLite WAL + SHA-256 + HMAC-SHA256 `CausalLedger` (I-1) with tamper, deletion, and key-mismatch detection;
+- Explicit `EffectClass` (`READ_ONLY`, `COMPENSATABLE` saga rollback, `IRREVERSIBLE` dual-principal approval gate + refusal of silent rollback) (I-2);
+- Authenticated `PrincipalCredential`-bound `LeaseRegistry` wired into `execute()` (I-3);
+- Exact symbolic unbounded I-4 equivalence and Layer 3 monotonic refinement solver with concrete counterexample witnesses;
+- An out-of-process stdio JSON-RPC boundary (`verbound_kernel.boundary`) demonstrating real OS process isolation;
+- An honest 3-way benchmark comparing `KeywordBlocklistGateway`, `StaticPolicyGateway` (OPA/Cedar-style), and `VerboundKernel`.
+
+**Known remaining prototype gaps (documented in the README):** not yet a machine-checked Lean 4 / Verus verifier binary, per-call caps without cumulative/rate-limited budgets, local SQLite WAL without external transparency-log anchoring, non-coalition lease caps across legitimately registered principals, and no production MCP/REST/SQL/cloud adapters or Rust latency benchmarks yet.
+
+### Roadmap: Production Kernel
+The production build targets an isolated **Rust + formal/SMT (Z3 / Lean 4 / Verus) verification kernel** with HSM-backed keys, cumulative/rate budgets, externally anchored audit logs, coalition-aware leases, benchmarked microsecond-class latency, and native adapters for MCP, REST, SQL, and cloud APIs.
+
+---
+
+## VII. Call to Builders, Researchers, and Design Partners
+
+I am building Verbound in the open and looking for three groups right now:
+
+1. **Founding Formal-Methods & Systems Engineers:** If you build in Rust, Lean 4, Verus, Coq, Z3, capability kernels, or verified runtimes and want to own the production kernel architecture from line one, let's talk.
+2. **Security & Exploit Researchers:** Clone the Python prototype, read the documented limitations, and push on the capability, provenance, IPC boundary, and causal-invariant model. Concrete counterexamples directly shape the production spec.
+3. **Enterprise CISOs & Heads of AI:** If your team is evaluating how to safely govern high-stakes agent workflows (treasury, infrastructure, IAM, or regulated pipelines), I am convening a small group of founding design partners for collaborative threat-modeling and architecture sessions to shape the first production adapters.
+
+---
+
+**Alexander Scott Lee**  
+Verbound (pre-incorporation)
