@@ -1,0 +1,14 @@
+[package]
+name = "verbound-tcb"
+version = "0.2.0"
+edition = "2021"
+authors = ["Alexander Scott Lee"]
+repository = "https://github.com/verbound/proof-carrying-agent-kernel"
+description = "Verbound Proof-Carrying Agent Kernel: zero-dependency Rust Layer 1 verifier prototype (stdio JSON CLI)"
+license = "MIT"
+
+[dependencies]
+
+[[bin]]
+name = "verbound-tcb"
+path = "src/main.rs"

@@ -1,9 +1,16 @@
 # Verbound — Proof-Carrying Agent Kernel (PCAK)
 
 **Author:** Alexander Scott Lee  
-**Status:** Hardened Python reference prototype (pre-incorporation, zero external dependencies)
+**Status:** v0.2 hardened reference prototype: Python 3 kernel + zero-dependency Rust Layer 1 verifier (pre-incorporation, zero external dependencies)
 
 A standalone, zero-dependency Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
+
+**v0.2 adds four inspectable engineering capabilities:**
+
+1. **`tcb-rs/` zero-dependency Rust Layer 1 verifier** (`std` only) that re-verifies capability chains, action proofs, the HMAC-signed causal ledger, and policy lineage from JSON, with committed cross-language parity vectors minted by the Python reference.
+2. **Reference stdio JSON-RPC 2.0 MCP proxy** (`verbound_kernel/mcp_proxy.py`) that sits between MCP clients and a prototype subprocess stdio MCP tool server and enforces Verbound checks before any `tools/call` is forwarded.
+3. **Cumulative and sliding-window rate-limited budgets** stored in the SQLite WAL ledger and enforced inside `execute()`, including shared budgets across a delegated capability lineage.
+4. **Cryptographic policy lineage and non-relaxation anchors** (`PolicyAnchorChain`): every policy update is hash-chained and HMAC-signed from a root `Policy_0`, and any update that relaxes the root or current policy is rejected with a concrete counterexample witness.
 
 > **Repository URL:** `https://github.com/verbound/proof-carrying-agent-kernel`
 
@@ -33,28 +40,41 @@ PCAK moves hard blast-radius invariants to a deterministic **execution boundary*
 | **I-2 Effect Classes & Rollback** | `READ_ONLY`, `COMPENSATABLE` (reverse-order compensating sagas + ABA-safe version advance), `IRREVERSIBLE` (dual-principal approval + refusal of silent rollback) | Same semantics over RPC | Production compensating sagas + metered irreversibility budgets |
 | **I-3 Resource Leases** | Kernel-authenticated `PrincipalCredential` (blocks Sybil string spoofing), wired directly into `execute()` | Same semantics over RPC | Coalition-aware, identity-federated distributed leases |
 | **I-4 & Layer 3 Policy Proofs** | Pure-Python exact symbolic set/interval solver over unbounded domains with self-verified counterexample witnesses | Same semantics | Z3/SMT + Lean 4 / Verus machine-checked verifier |
-| **Budgets & Adapters** | Per-call policy and capability bounds; no external protocol adapters yet | Stdio JSON-RPC reference runner | Cumulative/rate-limited budgets; MCP, REST, SQL, and cloud adapters |
+| **Budgets & Adapters** | Per-call policy and capability bounds **plus cumulative and sliding-window rate budgets** per principal and per capability lineage, recorded in SQLite WAL | Stdio JSON-RPC reference runner; **reference stdio MCP proxy** (`mcp_proxy.py`) wrapping a prototype subprocess MCP server | REST, SQL, and cloud IAM adapters; distributed budget coordination |
+| **Policy Lineage** | `PolicyAnchorChain`: hash-chained, HMAC-signed policy anchors rooted at `Policy_0`; exact symbolic non-relaxation check against root and previous policy on every update | Same semantics | Asymmetric signatures held in HSM/KMS; externally anchored policy checkpoints |
+| **Independent Verification** | Python verifier is the reference | `tcb-rs/` Rust verifier independently re-checks exported capabilities, proofs, ledger entries, and policy anchors (parity vectors committed) | Formally verified (Lean 4 / Verus) Rust verifier binary |
 
 ---
 
 ## Quickstart
 
-Requires **Python 3.10+** with **zero external dependencies** (standard library only).
+Requires **Python 3.10+** with **zero external dependencies** (standard library only). The Rust verifier additionally requires a stable Rust toolchain (`cargo`/`rustc`) and uses **no crates** (`std` only).
 
 ```bash
-# Run the full 65-test suite (strict zero-warning mode)
+# Build the Rust verifier first: the full 83-test suite, including the Rust CLI
+# parity test, requires `cd tcb-rs && cargo build --release` (otherwise that test is skipped).
+cd tcb-rs && cargo build --release && cd ..
+
+# Run the full 83-test suite (strict zero-warning mode).
 python3 -W error::ResourceWarning -m unittest
 
 # Run the 3-way security & invariant benchmark
 python3 -m verbound_kernel.benchmark
 
+# Build and test the zero-dependency Rust Layer 1 verifier + parity vectors
+cd tcb-rs && cargo build --release && cargo test && cd ..
+
 # Start the out-of-process stdio JSON-RPC kernel boundary server
 python3 -m verbound_kernel.boundary
+
+# Run the stdio MCP proxy wrapping the built-in mock upstream MCP server
+python3 -m verbound_kernel.mcp_proxy --mock-upstream
 ```
 
 Verified results on this repository:
-- **Unit tests:** `65/65 OK` in ~`0.11s` (zero `ResourceWarning`s), including a 16-thread TOCTOU double-spend race test, SQLite WAL persistence/tamper tests, saga/irreversible-gate tests, Sybil lease tests, symbolic unbounded counterexample tests, and a real subprocess stdio IPC test.
-- **Benchmark:** `8/8 PASS` in ~`10 ms`.
+- **Unit tests:** `83/83 OK` (the original 65, plus 15 v0.2 tests, plus 3 CLO redline regression tests), zero `ResourceWarning`s, including a 16-thread TOCTOU double-spend race test, SQLite WAL persistence/tamper tests, saga/irreversible-gate tests, Sybil lease tests, symbolic unbounded counterexample tests, a real subprocess stdio IPC test, cumulative/rate budget tests with a 12-thread burst, policy-lineage non-relaxation tests, reference subprocess MCP proxy tests, and cross-language parity checks.
+- **Benchmark:** `8/8 PASS`.
+- **Rust verifier:** `cargo test` passes 20 library unit tests plus the parity integration test, which checks all 41 committed Python-minted vectors (9 valid, 32 adversarial) across `verify_capability_chain`, `verify_proof`, `verify_ledger`, and `verify_policy_lineage`.
 
 ---
 
@@ -83,11 +103,13 @@ Scenario 1 is intentionally included to show where static policy gateways alread
 ## Package Layout
 
 - `verbound_kernel/capabilities.py` — `ProvenanceAuthority`, frozen `TrackedValue`, `PrincipalCredential`, `ApprovalToken`, frozen `CapabilityToken` with full attenuate-only ancestry walk, `Policy` with per-action privileged args, and `ProofVerifier`.
-- `verbound_kernel/causal.py` — SQLite WAL + HMAC `CausalLedger` (I-1), `EffectClass` + compensating saga `TransactionalEngine` (I-2), authenticated/wired `LeaseRegistry` (I-3), exact symbolic unbounded `verify_policy_equivalence` (I-4) & `verify_monotonic_refinement` (Layer 3), and thread-safe `VerboundKernel`.
+- `verbound_kernel/causal.py` — SQLite WAL + HMAC `CausalLedger` (I-1), `EffectClass` + compensating saga `TransactionalEngine` (I-2), authenticated/wired `LeaseRegistry` (I-3), exact symbolic unbounded `verify_policy_equivalence` (I-4) & `verify_monotonic_refinement` (Layer 3), thread-safe `VerboundKernel`, v0.2 `BudgetPolicy`/`BudgetLedger` cumulative and rate budgets, and v0.2 `PolicyAnchorChain` policy lineage.
+- `verbound_kernel/mcp_proxy.py` — v0.2 stdio JSON-RPC 2.0 MCP proxy, upstream MCP client, proxy client, and a runnable mock upstream MCP tool server.
 - `verbound_kernel/boundary.py` — Out-of-process newline-delimited JSON-RPC over stdio server (`BoundaryServer`) and client (`BoundaryClient`).
 - `verbound_kernel/baseline_gateway.py` — `KeywordBlocklistGateway` and `StaticPolicyGateway`.
 - `verbound_kernel/benchmark.py` — 8-scenario 3-way benchmark runner.
-- `verbound_kernel/test_kernel.py` — 65-test unit, concurrency, persistence, symbolic-proof, and subprocess IPC test suite.
+- `verbound_kernel/test_kernel.py` — 83-test unit, concurrency, persistence, symbolic-proof, subprocess IPC, budget, policy-lineage, MCP proxy, and cross-language parity test suite.
+- `tcb-rs/` — v0.2 zero-dependency Rust Layer 1 verifier library and stdio JSON CLI (`verbound-tcb`); `tcb-rs/tests/parity_vectors.json` holds the committed Python-minted parity vectors and `tcb-rs/tests/parity.rs` checks them.
 - `docs/post-gateway-manifesto.md` — Architecture thesis and roadmap.
 
 ---
@@ -105,15 +127,61 @@ Verbound builds directly on established systems security and recent agent-securi
 
 ---
 
+## v0.2 Capabilities in Detail
+
+### 1. Rust Layer 1 verifier (`tcb-rs/`)
+
+A std-only Rust port of the Layer 1 verification checks. It reads one JSON request (or an array of requests) on stdin and writes `{"ok": bool, "errors": [...]}`:
+
+- `verify_capability_chain`: HMAC-SHA256 capability MACs (constant-time comparison), attenuate-only ancestry (actions, resources, recipients, `max_amount`, `expires_at`, `single_use`), revocation of any ancestor, consumption, and expiry.
+- `verify_proof`: proof seal, policy digest, state-root and history-hash freshness, capability binding, holder and action checks.
+- `verify_ledger`: SHA-256 hash chain, sequence continuity, and per-entry HMAC signatures.
+- `verify_policy_lineage`: anchor hash chain, HMAC signatures, policy digests, and monotonic non-relaxation against the root and previous policy.
+
+Run from the repository root after `cd tcb-rs && cargo build --release`. This extracts one valid request object from the committed fixture and pipes it to the verifier; it exits 0 and prints `{"ok":true,"errors":[]}`:
+
+```bash
+python3 -c 'import json,sys; d=json.load(open("tcb-rs/tests/parity_vectors.json")); json.dump(next(v["request"] for v in d["vectors"] if v["expected_ok"]), sys.stdout)' | tcb-rs/target/release/verbound-tcb
+```
+
+The CLI accepts a single request object or a JSON array of request objects (`{"op": ..., ...}`). `tests/parity_vectors.json` wraps each request with its name and expected verdict, so do not pipe the fixture file itself; `cargo test` and the Python test suite unwrap it before calling the CLI.
+
+The parity vectors are generated from the Python reference and committed, so any reviewer can confirm that the Rust and Python verifiers reach identical verdicts on the same valid and adversarial inputs.
+
+Prototype caveats: `tcb-rs/src/crypto.rs` is a hand-rolled `std`-only SHA-256 / HMAC-SHA256 implementation checked against FIPS 180-4 and RFC 4231 test vectors; it is not an audited or FIPS-validated cryptographic library. `tcb-rs/src/json.rs` accepts duplicate JSON object keys with last-wins semantics (matching Python's `json.loads`).
+
+### 2. Reference stdio MCP proxy (`verbound_kernel/mcp_proxy.py`)
+
+The proxy is a separate OS process that launches the upstream stdio MCP server as its own child process. It forwards `initialize` and `tools/list`, and gates every `tools/call`:
+
+- The call must carry `_verbound.agent_id` and a kernel-issued `_verbound.capability`.
+- Capability ancestry, policy bounds, state-root freshness, provenance, effect class, and cumulative/rate budgets are checked before the call is forwarded upstream. Rejected calls never reach the upstream server and are logged to `CausalLedger`.
+- Upstream results are stamped with HMAC-signed `external_untrusted` provenance envelopes (`_verbound_provenance`). A later privileged call that passes such an envelope in a privileged argument (for example a recipient suggested by a fetched email) is deterministically blocked.
+- Control-plane methods (`verbound/issue_capability`, `verbound/delegate_capability`, `verbound/mint_trusted`, `verbound/set_lineage_budget`, `verbound/set_principal_budget`, `verbound/ledger_status`) support multi-agent delegation demos in which an orchestrator and a worker share one lineage budget and one signed audit chain.
+- **Operator control-plane token:** because `verbound/*` RPCs share the client stdio channel, every `verbound/*` request must carry `params.control_token` matching the operator token configured on the proxy (constructor argument or the `VERBOUND_CONTROL_TOKEN` environment variable), compared in constant time. If no operator token is configured, or the token is missing or wrong, the request is refused with error `-32003` (`verbound_control_unauthorized`) and logged as a `rejection`. Agent `tools/call` requests need no control token and are still fully checked. In production the operator control plane should also be separated onto a distinct channel or socket that agents cannot write to.
+- **Notifications:** JSON-RPC messages without an `id` are forwarded upstream only if they are allowlisted MCP client notifications (`notifications/initialized`, `notifications/cancelled`, `notifications/progress`, `notifications/roots/list_changed`). Any other id-less message, including a notification-form `tools/call`, is dropped, never forwarded, and logged as `rejection` / `mcp_notification_blocked`.
+
+This is a prototype adapter for stdio MCP servers, not a production MCP gateway.
+
+### 3. Cumulative and rate-limited SQLite WAL budgets
+
+`BudgetPolicy(max_cumulative_amount, max_calls_per_window, window_seconds)` can be set per principal and per capability lineage (the root capability token ID). Usage rows are written to the same SQLite WAL database as the ledger, inside the same `RLock`-protected `execute()` critical section, so concurrent bursts cannot overspend. Rejected calls do not debit the budget and are recorded as `rejected` ledger entries with `stage = "budget_check"`. Delegated child capabilities are charged to their root lineage, so a parent budget cannot be split across children. Principal-scoped cumulative usage rows persist across kernel restarts in SQLite WAL. Capability issuance state is in memory, and newly issued capabilities receive new random token IDs after a restart, so capability-lineage budgets reset on process restart unless lineage IDs are pinned or persisted. Budget configuration is held in memory and must be re-applied by the operator after a restart.
+
+Note: the cumulative ceiling is evaluated over the same sliding `window_seconds` window as the rate limit (default 3600 s).
+
+### 4. Cryptographic policy lineage and non-relaxation anchors
+
+`PolicyAnchorChain` records `Policy_0` as anchor 0 and appends each accepted update as a hash-chained, HMAC-signed anchor. `VerboundKernel.apply_policy_update(new_policy, author_id, signature)` requires an authority signature bound to the next sequence number, previous anchor hash, author, and proposed policy digest, then checks with the exact symbolic refinement solver that the new policy does not relax either `Policy_0` or the current policy (allowed actions, resource and recipient allowlists, amount bounds, amount-checked actions, privileged provenance-checked arguments, and the trusted-provenance requirement). Policies can be tightened at runtime but cannot be silently loosened. Rejected updates raise `PolicyRelaxationError` with a concrete counterexample (or `InvariantViolation` for a bad signature) and append `policy_update_rejected` to `CausalLedger`. Exported anchors (`export_chain()`) can be re-verified independently by `tcb-rs`. On startup, `VerboundKernel` (and `PolicyAnchorChain` when it restores an existing chain from SQLite) runs `verify_chain()` over the persisted anchors and fails closed with `InvariantViolation("policy_lineage", ...)` if the hash chain, HMAC signatures, digests, or monotonic non-relaxation checks fail, so a tampered or loosened SQLite policy cannot become active after a restart. The policy authority HMAC key is held by the boundary and must be re-supplied on restart; without it, verification fails closed.
+
 ## Known Remaining Prototype Gaps (Read Before Evaluating)
 
-Even after hardening the Python reference and adding the stdio IPC boundary, this repository is **not yet the production Rust kernel**. Remaining gaps are documented explicitly:
+Even after hardening the Python reference and adding the stdio IPC boundary and the v0.2 capabilities, this repository is **not yet the production Rust kernel**. Remaining gaps are documented explicitly:
 
-1. **Not a machine-checked formal verifier:** `ActionProof` is a deterministic runtime policy witness, and the symbolic I-4 / Layer 3 solver covers Verbound's typed policy algebra, not a Lean 4 / Verus proof of the verifier binary itself.
-2. **Per-call limits only (split-call bypass):** `amount_max` is enforced per call, not as a cumulative or rate-limited sliding-window budget across multiple calls.
-3. **Local SQLite WAL without external anchoring:** `CausalLedger` signs every row with HMAC-SHA256 and persists via SQLite WAL, but does not yet anchor checkpoints to an external transparency log or HSM-backed Ed25519 root.
-4. **Coalition collusion on I-3:** `LeaseRegistry` blocks unauthenticated Sybil string spoofing via `PrincipalCredential`, but two legitimately registered principals coordinating out-of-band can still jointly hold capacity up to the sum of their individual shares.
-5. **No production protocol adapters or microsecond latency benchmarks yet:** `boundary.py` demonstrates stdio JSON-RPC isolation, but production MCP, REST, SQL, and cloud IAM adapters and Rust throughput/latency benchmarks are on the roadmap.
+1. **Not a machine-checked formal verifier:** `ActionProof` is a deterministic runtime policy witness, and the symbolic I-4 / Layer 3 solver covers Verbound's typed policy algebra. The `tcb-rs/` Rust verifier is cross-checked against Python through parity vectors, but there is not yet a Lean 4 / Verus formal proof of the Rust verifier binary itself.
+2. **Local SQLite WAL without external anchoring:** `CausalLedger` signs every row with HMAC-SHA256 and persists via SQLite WAL, but does not yet anchor checkpoints to an external transparency log or HSM-backed Ed25519 root.
+3. **Coalition collusion on I-3:** `LeaseRegistry` blocks unauthenticated Sybil string spoofing via `PrincipalCredential`, but two legitimately registered principals coordinating out-of-band can still jointly hold capacity up to the sum of their individual shares.
+4. **No production REST, SQL, or cloud adapters or microsecond latency benchmarks yet:** `boundary.py` demonstrates stdio JSON-RPC isolation and `mcp_proxy.py` adds a prototype stdio MCP adapter, but production REST, SQL, and cloud IAM adapters and Rust throughput/latency benchmarks are on the roadmap.
+5. **Budget and policy-lineage keys and configuration:** budget configuration and capability issuance state are held in memory (usage rows and policy anchors persist in SQLite WAL), cumulative ceilings are evaluated over a sliding window, and ledger/policy-anchor signatures are symmetric HMAC-SHA256 keys held by the boundary rather than asymmetric HSM/KMS-backed signatures.
 
 ---
 

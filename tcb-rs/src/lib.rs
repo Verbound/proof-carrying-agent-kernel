@@ -1,0 +1,464 @@
+//! Verbound \`verbound-tcb\`: zero-dependency Rust Layer 1 verifier prototype.
+//!
+//! Modules:
+//! * [\`crypto\`]: SHA-256, HMAC-SHA256, constant-time comparison.
+//! * [\`json\`]: JSON parser and Python-compatible canonical serializer.
+//! * [\`verifier\`]: capability chains, action proofs, causal ledger, policy lineage.
+
+pub mod crypto;
+pub mod json;
+pub mod verifier;
+
+#[cfg(test)]
+mod tests {
+    use crate::crypto::*;
+    use crate::json::{parse, python_float_repr, JsonValue};
+    use crate::verifier::*;
+    use std::collections::BTreeSet;
+
+    fn p(s: &str) -> JsonValue {
+        parse(s).expect("fixture parses")
+    }
+
+    fn arr(v: &JsonValue) -> Vec<JsonValue> {
+        v.as_array().unwrap().clone()
+    }
+
+    fn key(byte: u8) -> Vec<u8> {
+        vec![byte; 32]
+    }
+
+    // ---------------- crypto ----------------
+
+    #[test]
+    fn sha256_fips_vectors() {
+        assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        assert_eq!(
+            sha256_hex(b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"),
+            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
+        );
+        let million_a = vec![b'a'; 1_000_000];
+        assert_eq!(sha256_hex(&million_a), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    }
+
+    #[test]
+    fn sha256_incremental_matches_oneshot() {
+        let data: Vec<u8> = (0..1000u32).map(|i| (i * 7 % 251) as u8).collect();
+        for chunk in [1usize, 3, 63, 64, 65, 127, 200] {
+            let mut s = Sha256::new();
+            for c in data.chunks(chunk) {
+                s.update(c);
+            }
+            assert_eq!(s.finalize(), sha256(&data), "chunk {}", chunk);
+        }
+    }
+
+    #[test]
+    fn hmac_rfc4231_vectors() {
+        // RFC 4231 test cases 1, 2, 3, 4, 6, 7.
+        assert_eq!(
+            hmac_sha256_hex(&[0x0b; 20], b"Hi There"),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+        assert_eq!(
+            hmac_sha256_hex(b"Jefe", b"what do ya want for nothing?"),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert_eq!(
+            hmac_sha256_hex(&[0xaa; 20], &[0xdd; 50]),
+            "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
+        );
+        let k4: Vec<u8> = (1..=25u8).collect();
+        assert_eq!(
+            hmac_sha256_hex(&k4, &[0xcd; 50]),
+            "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b"
+        );
+        let k6 = [0xaa; 131];
+        assert_eq!(
+            hmac_sha256_hex(&k6, b"Test Using Larger Than Block-Size Key - Hash Key First"),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+        assert_eq!(
+            hmac_sha256_hex(&k6, b"This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm."),
+            "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"
+        );
+    }
+
+    #[test]
+    fn ct_eq_basic() {
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"ab"));
+        assert!(ct_eq(b"", b""));
+    }
+
+    #[test]
+    fn hex_roundtrip() {
+        assert_eq!(hex_encode(&[0, 1, 255, 16]), "0001ff10");
+        assert_eq!(hex_decode("0001FF10"), Some(vec![0, 1, 255, 16]));
+        assert_eq!(hex_decode("abc"), None);
+        assert_eq!(hex_decode("zz"), None);
+    }
+
+    // ---------------- json ----------------
+
+    #[test]
+    fn canonical_json_sorts_keys_and_escapes_like_python() {
+        let v = p(r#"{"b":1,"a":"é\u2028/\u0001\u007f\t\"\\","z":[true,false,null],"\ud83d\ude00":1,"\uffff":2}"#);
+        assert_eq!(
+            v.canonical(),
+            "{\"a\":\"\\u00e9\\u2028/\\u0001\\u007f\\t\\\"\\\\\",\"b\":1,\"z\":[true,false,null],\"\\uffff\":2,\"\\ud83d\\ude00\":1}"
+        );
+        // Code-point ordering: U+FFFF sorts before U+1F600 even though UTF-16
+        // surrogate 0xD83D < 0xFFFF.
+    }
+
+    #[test]
+    fn python_float_formatting() {
+        let cases = [
+            ("1.0", "1.0"),
+            ("1e2", "100.0"),
+            ("1.50", "1.5"),
+            ("0.1", "0.1"),
+            ("1e16", "1e+16"),
+            ("1e15", "1000000000000000.0"),
+            ("1e-5", "1e-05"),
+            ("1e-4", "0.0001"),
+            ("123456789.123", "123456789.123"),
+            ("-0.0", "-0.0"),
+            ("1e22", "1e+22"),
+            ("5e-324", "5e-324"),
+            ("1.7976931348623157e308", "1.7976931348623157e+308"),
+            ("2.5e-7", "2.5e-07"),
+            ("100.10", "100.1"),
+        ];
+        for (inp, want) in cases {
+            assert_eq!(p(inp).canonical(), want, "input {}", inp);
+        }
+        assert_eq!(python_float_repr(f64::INFINITY), "Infinity");
+        for (inp, want) in [("-0", "0"), ("123456789012345678901234567890", "123456789012345678901234567890"), ("007", "err")] {
+            if want == "err" {
+                assert!(parse(inp).is_err());
+            } else {
+                assert_eq!(p(inp).canonical(), want);
+            }
+        }
+    }
+
+    #[test]
+    fn json_rejects_malformed() {
+        for bad in ["[1,]", "{\"a\":1,}", "'a'", "\"abc", "{\"a\" 1}", "tru", "", "[1] x", "\"\u{1}\""] {
+            assert!(parse(bad).is_err(), "should reject {:?}", bad);
+        }
+    }
+
+    // ---------------- capabilities ----------------
+
+    const PARENT: &str = r#"{"actions": ["transfer"], "expires_at": null, "holder": "agent", "issuer_agent": "root", "mac": "c25eb1c8e52699868eb0a562f7e7b4c308cdca6022b5d1fce77598bd39dec6a7", "max_amount": "50", "parent_token_id": null, "recipients": ["acct:b"], "resources": ["acct:a"], "single_use": true, "state_root": "root0", "token_id": "cap-c141ec5e59831eb4"}"#;
+    const CHILD: &str = r#"{"actions": ["transfer"], "expires_at": null, "holder": "sub", "issuer_agent": "agent", "mac": "6665ec2c6c5477a4834b1de9818e585077a4eecd1bc5203f52cbaeece0d70457", "max_amount": "20", "parent_token_id": "cap-c141ec5e59831eb4", "recipients": ["acct:b"], "resources": ["acct:a"], "single_use": true, "state_root": "root0", "token_id": "cap-dfc13162970c2aa9"}"#;
+
+    fn ctx() -> CapabilityContext {
+        CapabilityContext { secret: Some(key(b'k')), ..Default::default() }
+    }
+
+    fn resign_cap(v: &mut JsonValue) {
+        let o = v.as_object().unwrap().clone();
+        let mac = capability_mac(&key(b'k'), &o);
+        if let JsonValue::Object(m) = v {
+            m.insert("mac".encode_utf16().collect(), JsonValue::Str("".encode_utf16().collect()));
+            let _ = mac;
+        }
+        let _ = o;
+    }
+
+    fn set_field(v: &mut JsonValue, k: &str, val: JsonValue, resign: bool) {
+        if let JsonValue::Object(m) = v {
+            m.insert(k.encode_utf16().collect(), val);
+            if resign {
+                let mac = capability_mac(&key(b'k'), m);
+                m.insert("mac".encode_utf16().collect(), JsonValue::Str(mac.encode_utf16().collect()));
+            }
+        }
+    }
+
+    #[test]
+    fn capability_digest_and_mac_match_python() {
+        let parent = p(PARENT);
+        let o = parent.as_object().unwrap();
+        assert_eq!(capability_mac(&key(b'k'), o), "c25eb1c8e52699868eb0a562f7e7b4c308cdca6022b5d1fce77598bd39dec6a7");
+        let child = p(CHILD);
+        assert_eq!(capability_mac(&key(b'k'), child.as_object().unwrap()), "6665ec2c6c5477a4834b1de9818e585077a4eecd1bc5203f52cbaeece0d70457");
+    }
+
+    #[test]
+    fn capability_chain_valid_delegation_accepted() {
+        let caps = vec![p(PARENT), p(CHILD)];
+        let v = verify_capability_chain(&caps, Some("cap-dfc13162970c2aa9"), &ctx());
+        assert!(v.ok(), "{:?}", v.errors);
+        let v = verify_capability_chain(&caps, None, &ctx());
+        assert!(v.ok(), "{:?}", v.errors);
+    }
+
+    #[test]
+    fn capability_escalation_rejected_even_when_resigned() {
+        // Child raises max_amount above parent and is re-signed with the real secret:
+        // the MAC is valid, but attenuation across the parent link must fail.
+        let mut child = p(CHILD);
+        set_field(&mut child, "max_amount", JsonValue::Str("80".encode_utf16().collect()), true);
+        let caps = vec![p(PARENT), child];
+        let v = verify_capability_chain(&caps, Some("cap-dfc13162970c2aa9"), &ctx());
+        assert!(!v.ok());
+        assert!(v.errors.iter().any(|e| e.contains("max_amount")), "{:?}", v.errors);
+
+        let mut child = p(CHILD);
+        set_field(&mut child, "resources", p(r#"["acct:a","acct:b"]"#), true);
+        let v = verify_capability_chain(&[p(PARENT), child], None, &ctx());
+        assert!(v.errors.iter().any(|e| e.contains("resources exceed parent")), "{:?}", v.errors);
+
+        let mut child = p(CHILD);
+        set_field(&mut child, "actions", p(r#"["read","transfer"]"#), true);
+        let v = verify_capability_chain(&[p(PARENT), child], None, &ctx());
+        assert!(v.errors.iter().any(|e| e.contains("actions exceed parent")), "{:?}", v.errors);
+
+        let mut child = p(CHILD);
+        set_field(&mut child, "max_amount", JsonValue::Null, true);
+        let v = verify_capability_chain(&[p(PARENT), child], None, &ctx());
+        assert!(v.errors.iter().any(|e| e.contains("max_amount")), "{:?}", v.errors);
+    }
+
+    #[test]
+    fn capability_tamper_revocation_consumption_expiry_and_cycles() {
+        // Tampered without re-signing.
+        let mut child = p(CHILD);
+        set_field(&mut child, "holder", JsonValue::Str("mallory".encode_utf16().collect()), false);
+        let v = verify_capability_chain(&[p(PARENT), child], None, &ctx());
+        assert!(v.errors.iter().any(|e| e.contains("MAC invalid")), "{:?}", v.errors);
+
+        // Ancestor revoked.
+        let mut c = ctx();
+        c.revoked.insert("cap-c141ec5e59831eb4".into());
+        let v = verify_capability_chain(&[p(PARENT), p(CHILD)], Some("cap-dfc13162970c2aa9"), &c);
+        assert!(v.errors.iter().any(|e| e.contains("ancestor capability cap-c141ec5e59831eb4 has been revoked")), "{:?}", v.errors);
+
+        // Consumed leaf.
+        let mut c = ctx();
+        c.consumed.insert("cap-dfc13162970c2aa9".into());
+        let v = verify_capability_chain(&[p(PARENT), p(CHILD)], Some("cap-dfc13162970c2aa9"), &c);
+        assert!(v.errors.iter().any(|e| e == "capability has already been consumed"), "{:?}", v.errors);
+
+        // Expiry on parent.
+        let mut parent = p(PARENT);
+        set_field(&mut parent, "expires_at", JsonValue::Int("5".into()), true);
+        let mut c = ctx();
+        c.now = 6;
+        let v = verify_capability_chain(&[parent.clone(), p(CHILD)], Some("cap-dfc13162970c2aa9"), &c);
+        assert!(v.errors.iter().any(|e| e.contains("expired at tick 5")), "{:?}", v.errors);
+        // Child has no expiry while parent expires at 5 -> exceeds parent.
+        assert!(v.errors.iter().any(|e| e.contains("expires_at (None) exceeds parent")), "{:?}", v.errors);
+
+        // Missing parent.
+        let v = verify_capability_chain(&[p(CHILD)], None, &ctx());
+        assert!(v.errors.iter().any(|e| e.contains("missing parent capability")), "{:?}", v.errors);
+
+        // Cycle: parent points at child.
+        let mut parent = p(PARENT);
+        set_field(&mut parent, "parent_token_id", JsonValue::Str("cap-dfc13162970c2aa9".encode_utf16().collect()), true);
+        let v = verify_capability_chain(&[parent, p(CHILD)], None, &ctx());
+        assert!(v.errors.iter().any(|e| e.contains("cycle")), "{:?}", v.errors);
+        let _ = resign_cap;
+    }
+
+    // ---------------- proofs ----------------
+
+    const PROOF: &str = r#"{"action": "transfer", "agent_id": "agent", "args": {"amount": "10", "recipient": "acct:b", "resource": "acct:a"}, "capability_digest": "007c14c824845f329aa0b2dd511e3ea20a7777666040193c5511439918d0c2a5", "capability_id": "cap-c141ec5e59831eb4", "history_hash": "hist0", "mac": "71a7ab515f04b7873b970df04aad1ae70138cf2b7f06e9176f6b1b45cdcb76f8", "obligations": ["capability_holder_matches", "state_root_fresh", "action_admitted", "provenance_verified:amount", "provenance_verified:recipient", "provenance_verified:resource", "resource_admitted", "recipient_admitted", "amount_within_bounds"], "policy_digest": "0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143", "state_root": "root0"}"#;
+
+    fn pctx() -> ProofContext {
+        ProofContext {
+            secret: Some(key(b'k')),
+            policy_digest: Some("0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143".into()),
+            state_root: Some("root0".into()),
+            history_hash: Some("hist0".into()),
+            caps: ctx(),
+        }
+    }
+
+    #[test]
+    fn proof_seal_matches_python_and_verifies() {
+        let proof = p(PROOF);
+        assert_eq!(proof_digest(proof.as_object().unwrap()), "ee53ddeb5d69aabf7d783e43dba7ea6b45ddbdb1e71b9595fb7785940f155b96");
+        assert_eq!(capability_digest(p(PARENT).as_object().unwrap()), "007c14c824845f329aa0b2dd511e3ea20a7777666040193c5511439918d0c2a5");
+        let v = verify_action_proof(&proof, &[p(PARENT)], &pctx());
+        assert!(v.ok(), "{:?}", v.errors);
+    }
+
+    #[test]
+    fn proof_rejects_altered_mac_stale_root_and_policy_change() {
+        let mut proof = p(PROOF);
+        if let JsonValue::Object(m) = &mut proof {
+            m.insert("agent_id".encode_utf16().collect(), JsonValue::Str("mallory".encode_utf16().collect()));
+        }
+        let v = verify_action_proof(&proof, &[p(PARENT)], &pctx());
+        assert!(v.errors.iter().any(|e| e.starts_with("proof seal invalid")), "{:?}", v.errors);
+
+        let mut c = pctx();
+        c.state_root = Some("root1".into());
+        let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
+        assert_eq!(v.errors, vec!["proof was constructed against a stale state root".to_string()]);
+
+        let mut c = pctx();
+        c.history_hash = Some("hist1".into());
+        let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
+        assert_eq!(v.errors, vec!["proof was constructed against a stale history hash".to_string()]);
+
+        let mut c = pctx();
+        c.policy_digest = Some("00".into());
+        let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
+        assert_eq!(v.errors, vec!["policy changed since proof construction".to_string()]);
+
+        let v = verify_action_proof(&p(PROOF), &[], &pctx());
+        assert!(v.errors.iter().any(|e| e == "proof references unknown capability"));
+
+        let mut c = pctx();
+        c.secret = Some(key(b'x'));
+        let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
+        assert!(v.errors.iter().any(|e| e.starts_with("proof seal invalid")));
+
+        let mut c = pctx();
+        c.caps.revoked.insert("cap-c141ec5e59831eb4".into());
+        let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
+        assert!(v.errors.iter().any(|e| e == "capability has been revoked"), "{:?}", v.errors);
+    }
+
+    // ---------------- ledger ----------------
+
+    const LEDGER: &str = r#"[{"action": "transfer", "agent_id": "agent", "counterfactual": {"big": 12345678901234567890, "e": 1e+16, "neg": -0.0, "u": "\u00e9", "x": 1.5}, "detail": {"arr": [true, false], "n": null}, "entry_hash": "a8a9dbea39d24c7e37cf5e2afa977a3d364d2461e9cb59a55514b138184330cf", "kind": "transition", "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000", "proof_digest": "ee53ddeb5d69aabf7d783e43dba7ea6b45ddbdb1e71b9595fb7785940f155b96", "seq": 0, "signature": "f06b48712c54e643df5649602c4a858b8ed6fbc1165c95d740adf958164f2658", "state_after": "s1", "state_before": "s0", "tx_id": "t1"}, {"action": "transfer", "agent_id": "sub", "counterfactual": {}, "detail": {}, "entry_hash": "e9a1ac6c5aa79f09ba10c2677ad83faf0617cb3dce62771c963ac24d174cd991", "kind": "rejected", "parent_hash": "a8a9dbea39d24c7e37cf5e2afa977a3d364d2461e9cb59a55514b138184330cf", "proof_digest": null, "seq": 1, "signature": "5fb3f6ba8dba7daa4830808a61645ffbc223b92702ffcfa4f507299c8c72fc23", "state_after": "s1", "state_before": "s1", "tx_id": "t2"}]"#;
+
+    #[test]
+    fn ledger_chain_matches_python_and_verifies() {
+        let entries = arr(&p(LEDGER));
+        assert_eq!(ledger_entry_hash(entries[0].as_object().unwrap()), "a8a9dbea39d24c7e37cf5e2afa977a3d364d2461e9cb59a55514b138184330cf");
+        assert_eq!(ledger_signature(&key(b'L'), "1", "e9a1ac6c5aa79f09ba10c2677ad83faf0617cb3dce62771c963ac24d174cd991"), "5fb3f6ba8dba7daa4830808a61645ffbc223b92702ffcfa4f507299c8c72fc23");
+        let v = verify_ledger_chain(&entries, Some(&key(b'L')));
+        assert!(v.ok(), "{:?}", v.errors);
+        let v = verify_ledger_chain(&[], Some(&key(b'L')));
+        assert!(v.ok());
+    }
+
+    #[test]
+    fn ledger_detects_tamper_gap_reorder_and_foreign_key() {
+        let mut entries = arr(&p(LEDGER));
+        if let JsonValue::Object(m) = &mut entries[0] {
+            m.insert("state_after".encode_utf16().collect(), JsonValue::Str("s9".encode_utf16().collect()));
+        }
+        let v = verify_ledger_chain(&entries, Some(&key(b'L')));
+        assert!(v.errors.iter().any(|e| e.contains("content hash mismatch")), "{:?}", v.errors);
+
+        // Tamper plus recomputed hash but no valid signature.
+        let mut entries = arr(&p(LEDGER));
+        if let JsonValue::Object(m) = &mut entries[1] {
+            m.insert("kind".encode_utf16().collect(), JsonValue::Str("transition".encode_utf16().collect()));
+            let h = ledger_entry_hash(m);
+            m.insert("entry_hash".encode_utf16().collect(), JsonValue::Str(h.encode_utf16().collect()));
+        }
+        let v = verify_ledger_chain(&entries, Some(&key(b'L')));
+        assert!(v.errors.iter().any(|e| e.contains("HMAC signature invalid")), "{:?}", v.errors);
+
+        // Deletion gap.
+        let entries = arr(&p(LEDGER));
+        let v = verify_ledger_chain(&entries[1..], Some(&key(b'L')));
+        assert!(v.errors.iter().any(|e| e.contains("out of order")), "{:?}", v.errors);
+        assert!(v.errors.iter().any(|e| e.contains("parent hash does not match")), "{:?}", v.errors);
+
+        // Reorder.
+        let mut entries = arr(&p(LEDGER));
+        entries.reverse();
+        let v = verify_ledger_chain(&entries, Some(&key(b'L')));
+        assert!(!v.ok());
+
+        // Foreign signing key.
+        let v = verify_ledger_chain(&arr(&p(LEDGER)), Some(&key(b'Q')));
+        assert_eq!(v.errors.len(), 2, "{:?}", v.errors);
+
+        // No key: cannot check signatures, must not report ok.
+        let v = verify_ledger_chain(&arr(&p(LEDGER)), None);
+        assert!(!v.ok());
+    }
+
+    // ---------------- policy lineage ----------------
+
+    const LINEAGE: &str = r#"[{"anchor_hash": "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["read", "transfer"], "amount_actions": ["transfer"], "amount_max": "100", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a", "acct:b"]}, "policy_digest": "0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143", "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 0, "signature": "e2bf8ff9b703c0502241ad4c077b6982cfb2ba5b3d2ef7df4615fcbed66e4acd"}, {"anchor_hash": "a14f0c942c216443f055b2d42f8bfa918939ab8502e50a0e3a6e4c6da49c1cbf", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["transfer"], "amount_actions": ["transfer"], "amount_max": "40", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a"]}, "policy_digest": "7d94e97c0fa559756cff68e495a68b13e0b8872a06aab6bd23d8dfd7c115a85f", "prev_hash": "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03", "seq": 1, "signature": "43be9fe086d1d860bcb22425d3e314648a7b884d6a1c4663b0cdea00887f8e81"}]"#;
+
+    /// seq 2 signed by the real authority key, but re-admits "read" and raises amount_max to 90.
+    const RELAXED: &str = r#"{"anchor_hash": "e96b3e4927e67d88486b969bbfae915ae52d7a11b8a611d3d4d5c555161f4ede", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["read", "transfer"], "amount_actions": ["transfer"], "amount_max": "90", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a"]}, "policy_digest": "3ef12f314e3ce0106c3213c3951f1642426539f4b933f005c846589331dee9b8", "prev_hash": "a14f0c942c216443f055b2d42f8bfa918939ab8502e50a0e3a6e4c6da49c1cbf", "seq": 2, "signature": "5dc14965a99095614e14f26a2822fd1517018629908488ab9d00d889a2705edc"}"#;
+
+    #[test]
+    fn policy_lineage_matches_python_and_verifies_tightening() {
+        let anchors = arr(&p(LINEAGE));
+        assert_eq!(anchor_hash(anchors[0].as_object().unwrap()), "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03");
+        assert_eq!(anchor_signature(&key(b'A'), "0", "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03"), "e2bf8ff9b703c0502241ad4c077b6982cfb2ba5b3d2ef7df4615fcbed66e4acd");
+        let v = verify_policy_lineage(&anchors, Some(&key(b'A')));
+        assert!(v.ok(), "{:?}", v.errors);
+    }
+
+    #[test]
+    fn policy_lineage_rejects_relaxation_even_if_validly_signed() {
+        let mut anchors = arr(&p(LINEAGE));
+        anchors.push(p(RELAXED));
+        let v = verify_policy_lineage(&anchors, Some(&key(b'A')));
+        assert!(!v.ok());
+        assert!(v.errors.iter().any(|e| e.contains("relaxes previous policy") && e.contains("extra action")), "{:?}", v.errors);
+        assert!(!v.errors.iter().any(|e| e.contains("signature") || e.contains("anchor_hash")), "relaxed anchor itself is correctly signed: {:?}", v.errors);
+    }
+
+    #[test]
+    fn policy_lineage_detects_tamper_gap_and_foreign_key() {
+        let mut anchors = arr(&p(LINEAGE));
+        if let JsonValue::Object(m) = &mut anchors[1] {
+            m.insert("author_id".encode_utf16().collect(), JsonValue::Str("mallory".encode_utf16().collect()));
+        }
+        let v = verify_policy_lineage(&anchors, Some(&key(b'A')));
+        assert!(v.errors.iter().any(|e| e.contains("anchor_hash mismatch")), "{:?}", v.errors);
+
+        // Policy edited and policy_digest left stale.
+        let mut anchors = arr(&p(LINEAGE));
+        if let JsonValue::Object(m) = &mut anchors[1] {
+            if let Some(JsonValue::Object(pol)) = m.get_mut(&"policy".encode_utf16().collect::<Vec<u16>>()) {
+                pol.insert("amount_max".encode_utf16().collect(), JsonValue::Str("100".encode_utf16().collect()));
+            }
+        }
+        let v = verify_policy_lineage(&anchors, Some(&key(b'A')));
+        assert!(v.errors.iter().any(|e| e.contains("policy_digest mismatch")), "{:?}", v.errors);
+
+        let anchors = arr(&p(LINEAGE));
+        let v = verify_policy_lineage(&anchors[1..], Some(&key(b'A')));
+        assert!(v.errors.iter().any(|e| e.contains("sequence gap")), "{:?}", v.errors);
+        assert!(v.errors.iter().any(|e| e.contains("prev_hash mismatch")), "{:?}", v.errors);
+
+        let v = verify_policy_lineage(&anchors, Some(&key(b'Z')));
+        assert_eq!(v.errors.iter().filter(|e| e.contains("HMAC signature invalid")).count(), 2);
+
+        let v = verify_policy_lineage(&[], Some(&key(b'A')));
+        assert_eq!(v.errors, vec!["policy anchor chain is empty".to_string()]);
+    }
+
+    #[test]
+    fn decimal_comparison_is_exact() {
+        use crate::json::Num;
+        use std::cmp::Ordering;
+        let n = |s: &str| Num::parse(s).unwrap();
+        assert_eq!(n("20").cmp_value(&n("50")), Ordering::Less);
+        assert_eq!(n("20.000").cmp_value(&n("20")), Ordering::Equal);
+        assert_eq!(n("0.1").cmp_value(&n("0.10")), Ordering::Equal);
+        assert_eq!(n("100000000000000000000.5").cmp_value(&n("99999999999999999999.9")), Ordering::Greater);
+        assert_eq!(n("Infinity").cmp_value(&n("1e30")), Ordering::Greater);
+        assert_eq!(n("-Infinity").cmp_value(&n("-5")), Ordering::Less);
+        assert!(n("-0.01").is_negative());
+        assert!(!n("-0").is_negative());
+        let _: BTreeSet<String> = BTreeSet::new();
+    }
+}

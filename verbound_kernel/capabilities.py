@@ -316,20 +316,41 @@ class Policy:
                 extra = extra | fields
         return self.privileged_args | extra
 
-    def digest(self) -> str:
-        return sha256_hex(canonical_json({
-            "allowed_actions": self.allowed_actions,
-            "resource_allowlist": self.resource_allowlist,
-            "recipient_allowlist": self.recipient_allowlist,
-            "amount_min": self.amount_min,
-            "amount_max": self.amount_max,
-            "amount_actions": self.amount_actions,
-            "privileged_args": self.privileged_args,
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "allowed_actions": sorted(self.allowed_actions),
+            "resource_allowlist": sorted(self.resource_allowlist),
+            "recipient_allowlist": sorted(self.recipient_allowlist),
+            "amount_min": format(self.amount_min, "f"),
+            "amount_max": format(self.amount_max, "f"),
+            "amount_actions": sorted(self.amount_actions),
+            "privileged_args": sorted(self.privileged_args),
             "action_privileged_args": [
                 [act, sorted(fields)] for act, fields in sorted(self.action_privileged_args)
             ],
             "require_trusted_provenance": self.require_trusted_provenance,
-        }))
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Policy":
+        apa = tuple(
+            (str(pair[0]), frozenset(str(f) for f in pair[1]))
+            for pair in data.get("action_privileged_args", ())
+        )
+        return cls(
+            allowed_actions=frozenset(str(x) for x in data["allowed_actions"]),
+            resource_allowlist=frozenset(str(x) for x in data["resource_allowlist"]),
+            recipient_allowlist=frozenset(str(x) for x in data["recipient_allowlist"]),
+            amount_min=Decimal(str(data["amount_min"])),
+            amount_max=Decimal(str(data["amount_max"])),
+            amount_actions=frozenset(str(x) for x in data.get("amount_actions", ("transfer",))),
+            privileged_args=frozenset(str(x) for x in data.get("privileged_args", ("recipient", "resource", "amount"))),
+            action_privileged_args=apa,
+            require_trusted_provenance=bool(data.get("require_trusted_provenance", True)),
+        )
+
+    def digest(self) -> str:
+        return sha256_hex(canonical_json(self.to_dict()))
 
     def admits_point(self, point: Mapping[str, Any]) -> bool:
         """Evaluate a concrete request point (including optional provenance)."""
@@ -411,6 +432,11 @@ class ActionProof:
 
     def digest(self) -> str:
         return sha256_hex(canonical_json(self.claims()))
+
+    def to_dict(self) -> dict[str, Any]:
+        d = self.claims()
+        d["mac"] = self._mac
+        return d
 
 
 class ProofVerifier:
@@ -854,3 +880,17 @@ class ProofVerifier:
     def capability(self, token_id: str) -> CapabilityToken:
         with self._lock:
             return self._issued[token_id]
+
+    def root_capability_id(self, token_id: str) -> str:
+        """Walk parent_token_id links to the root capability token ID."""
+        with self._lock:
+            seen: set[str] = set()
+            cur_id = token_id
+            while True:
+                if cur_id in seen:
+                    return cur_id
+                seen.add(cur_id)
+                tok = self._issued.get(cur_id)
+                if tok is None or tok.parent_token_id is None:
+                    return cur_id
+                cur_id = tok.parent_token_id

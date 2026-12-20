@@ -84,8 +84,8 @@ In concrete systems terms:
    Witnesses commit to state root $s$ and ledger head $h$. Verification, execution, state-version advancement, and single-use consumption execute atomically so stale proofs and concurrent double-spend races fail closed.
 5. **Cryptographically Authenticated Data Provenance.**  
    Ingress boundaries mint HMAC-authenticated provenance tags distinguishing principal-authorized inputs from untrusted external data. Unwrapping and re-wrapping a value without the boundary's secret fails verification. Policies enforce trusted provenance per action (including privileged write payloads such as `write_record.value`).
-6. **Cumulative & Rate-Bounded Budgets (Production Roadmap).**  
-   Production policies extend per-call bounds with sliding-window aggregate and rate-limited budgets so split-call sequences cannot silently bypass spend or blast-radius caps.
+6. **Cumulative & Rate-Bounded Budgets.**  
+   Policies extend per-call bounds with sliding-window cumulative and rate-limited budgets, recorded in the SQLite WAL ledger in the v0.2 prototype, so split-call sequences cannot silently bypass spend or blast-radius caps. Distributed budget coordination remains on the production roadmap.
 
 ---
 
@@ -131,8 +131,8 @@ We keep this long-horizon theory explicitly separated from Verbound's commercial
 
 Ideas without runnable code are easy to dismiss, and prototypes misrepresented as production systems deserve to be dismissed. Here is the exact line between what is live in the repository today and what Verbound is building next:
 
-### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary
-The open-source repository (`proof-carrying-agent-kernel`, Python 3 stdlib, zero external dependencies, 65 passing unit tests with zero warnings, 8/8 3-way benchmark scenarios) implements:
+### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary + v0.2 Capabilities
+The open-source repository (`proof-carrying-agent-kernel`, Python 3 stdlib plus a `std`-only Rust verifier, zero external dependencies, 83 passing unit tests with zero warnings, 8/8 3-way benchmark scenarios) implements:
 - Boundary-owned `ProvenanceAuthority` with HMAC-authenticated frozen `TrackedValue`s (rejecting unwrapped/forged provenance) and per-action privileged-argument checks (`write_record.value`);
 - Immutable `CapabilityToken`s and `ActionProof`s with full attenuate-only ancestry walks (including `max_amount` and expiry) and `RLock`-atomic execution preventing concurrent TOCTOU double-spend;
 - Durable SQLite WAL + SHA-256 + HMAC-SHA256 `CausalLedger` (I-1) with tamper, deletion, and key-mismatch detection;
@@ -140,12 +140,16 @@ The open-source repository (`proof-carrying-agent-kernel`, Python 3 stdlib, zero
 - Authenticated `PrincipalCredential`-bound `LeaseRegistry` wired into `execute()` (I-3);
 - Exact symbolic unbounded I-4 equivalence and Layer 3 monotonic refinement solver with concrete counterexample witnesses;
 - An out-of-process stdio JSON-RPC boundary (`verbound_kernel.boundary`) demonstrating real OS process isolation;
-- An honest 3-way benchmark comparing `KeywordBlocklistGateway`, `StaticPolicyGateway` (OPA/Cedar-style), and `VerboundKernel`.
+- An honest 3-way benchmark comparing `KeywordBlocklistGateway`, `StaticPolicyGateway` (OPA/Cedar-style), and `VerboundKernel`;
+- v0.2: cumulative and sliding-window rate-limited budgets per principal and per capability lineage, recorded in SQLite WAL and enforced inside `execute()`;
+- v0.2: cryptographic policy lineage (`PolicyAnchorChain`), with hash-chained, HMAC-signed policy anchors rooted at `Policy_0`, exact symbolic non-relaxation checks, and fail-closed verification of the persisted lineage on restart;
+- v0.2: a reference stdio JSON-RPC 2.0 MCP proxy (`verbound_kernel/mcp_proxy.py`) wrapping a prototype subprocess MCP server, with operator control-token gating of `verbound/*` control-plane RPCs;
+- v0.2: a zero-dependency Rust Layer 1 verifier (`tcb-rs/`) cross-checked against the Python reference through committed parity vectors.
 
-**Known remaining prototype gaps (documented in the README):** not yet a machine-checked Lean 4 / Verus verifier binary, per-call caps without cumulative/rate-limited budgets, local SQLite WAL without external transparency-log anchoring, non-coalition lease caps across legitimately registered principals, and no production MCP/REST/SQL/cloud adapters or Rust latency benchmarks yet.
+**Known remaining prototype gaps (documented in the README):** not yet a machine-checked Lean 4 / Verus verifier binary, local SQLite WAL without external transparency-log anchoring, non-coalition lease caps across legitimately registered principals, in-memory budget configuration and capability issuance state (principal-scoped usage rows persist across restarts, while capability-lineage budgets reset on restart unless lineage IDs are pinned or persisted), and no production REST/SQL/cloud adapters or Rust latency benchmarks yet. The SQLite WAL cumulative/rate budgets and the reference stdio MCP proxy are implemented in the prototype; production REST, SQL, and cloud adapters and Rust latency benchmarks remain on the roadmap.
 
 ### Roadmap: Production Kernel
-The production build targets an isolated **Rust + formal/SMT (Z3 / Lean 4 / Verus) verification kernel** with HSM-backed keys, cumulative/rate budgets, externally anchored audit logs, coalition-aware leases, benchmarked microsecond-class latency, and native adapters for MCP, REST, SQL, and cloud APIs.
+The production build targets an isolated **Rust + formal/SMT (Z3 / Lean 4 / Verus) verification kernel** with HSM-backed keys, distributed cumulative/rate budgets, externally anchored audit logs, coalition-aware leases, benchmarked microsecond-class latency, and production adapters for MCP, REST, SQL, and cloud APIs.
 
 ---
 

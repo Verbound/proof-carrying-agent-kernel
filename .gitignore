@@ -5,3 +5,4 @@ __pycache__/
 *.sqlite-shm
 *.db
 .venv/
+tcb-rs/target/

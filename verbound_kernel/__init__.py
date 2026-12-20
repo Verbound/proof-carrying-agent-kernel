@@ -2,9 +2,10 @@
 
 Author: Alexander Scott Lee (Verbound, pre-incorporation).
 Layer 1 (Sealed Provenance & Constructive Typed Capability Proofs),
-Layer 2 (Durable Causal Invariants I-1 .. I-4),
-Oracle Layer 3 (Symbolic Monotonic Policy Refinement),
-and Out-of-Process JSON-RPC Boundary (`verbound_kernel.boundary`).
+Layer 2 (Durable Causal Invariants I-1 .. I-4, Cumulative SQLite WAL Budgets),
+Policy Lineage (Cryptographic Non-Relaxation Anchors),
+Out-of-Process JSON-RPC Boundary (`verbound_kernel.boundary`),
+and Stdio MCP Proxy (`verbound_kernel.mcp_proxy`).
 
 Zero external dependencies: Python 3 standard library only.
 """
@@ -24,6 +25,8 @@ from .capabilities import (
 )
 from .causal import (
     GENESIS_HASH,
+    BudgetLedger,
+    BudgetPolicy,
     CausalLedger,
     CompressionReport,
     EffectClass,
@@ -33,6 +36,9 @@ from .causal import (
     Lease,
     LeaseRegistry,
     LedgerEntry,
+    PolicyAnchor,
+    PolicyAnchorChain,
+    PolicyRelaxationError,
     RefinementReport,
     TransactionalEngine,
     VerboundKernel,
@@ -47,6 +53,12 @@ from .baseline_gateway import (
     StaticPolicyGateway,
 )
 from .boundary import BoundaryClient, BoundaryServer
+from .mcp_proxy import (
+    MCPProxyClient,
+    MCPProxyServer,
+    MCPUpstreamClient,
+    MockMCPToolServer,
+)
 
 __version__ = "0.2.0"
 __all__ = [
@@ -63,6 +75,8 @@ __all__ = [
     "ProvenanceAuthority",
     "TrackedValue",
     "GENESIS_HASH",
+    "BudgetLedger",
+    "BudgetPolicy",
     "CausalLedger",
     "CompressionReport",
     "EffectClass",
@@ -72,6 +86,9 @@ __all__ = [
     "Lease",
     "LeaseRegistry",
     "LedgerEntry",
+    "PolicyAnchor",
+    "PolicyAnchorChain",
+    "PolicyRelaxationError",
     "RefinementReport",
     "TransactionalEngine",
     "VerboundKernel",
@@ -84,4 +101,8 @@ __all__ = [
     "StaticPolicyGateway",
     "BoundaryClient",
     "BoundaryServer",
+    "MCPProxyClient",
+    "MCPProxyServer",
+    "MCPUpstreamClient",
+    "MockMCPToolServer",
 ]

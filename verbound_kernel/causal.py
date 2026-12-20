@@ -19,6 +19,7 @@ import json
 import secrets
 import sqlite3
 import threading
+import time
 import weakref
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -46,6 +47,11 @@ __all__ = [
     "EffectClass",
     "LedgerEntry",
     "CausalLedger",
+    "BudgetPolicy",
+    "BudgetLedger",
+    "PolicyRelaxationError",
+    "PolicyAnchor",
+    "PolicyAnchorChain",
     "WorldState",
     "InvariantViolation",
     "ExecutionRejected",
@@ -315,6 +321,16 @@ class CausalLedger:
                 (tx_id,),
             ).fetchall()
             return [self._row_to_entry(r) for r in rows]
+
+    def export_entries(self) -> list[dict[str, Any]]:
+        """Export canonical JSON-serializable ledger entries for cross-language verification."""
+        out: list[dict[str, Any]] = []
+        for e in self.entries:
+            d = e.body()
+            d["entry_hash"] = e.entry_hash
+            d["signature"] = e.signature
+            out.append(d)
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -1058,6 +1074,470 @@ def verify_compression_invariance(
 # VerboundKernel: Thread-Safe Layer 1 + Layer 2 Boundary
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Cumulative & Rate-Limited SQLite WAL Budgets
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class BudgetPolicy:
+    """Cumulative spend and sliding-window call-rate ceiling."""
+    max_cumulative_amount: Decimal | None = None
+    max_calls_per_window: int | None = None
+    window_seconds: float = 3600.0
+
+    def __post_init__(self) -> None:
+        if self.max_cumulative_amount is not None and not isinstance(self.max_cumulative_amount, Decimal):
+            object.__setattr__(self, "max_cumulative_amount", Decimal(str(self.max_cumulative_amount)))
+        if self.max_cumulative_amount is not None and self.max_cumulative_amount < Decimal("0"):
+            raise ValueError("max_cumulative_amount must be >= 0")
+        if self.max_calls_per_window is not None and self.max_calls_per_window < 1:
+            raise ValueError("max_calls_per_window must be >= 1")
+        if self.window_seconds <= 0:
+            raise ValueError("window_seconds must be > 0")
+
+
+class BudgetLedger:
+    """Durable SQLite WAL cumulative spend and sliding-window rate-limit ledger.
+
+    Enforces budgets across both individual principals and capability lineages
+    (identified by root capability token ID) so delegated child capabilities
+    cannot split or bypass a parent's cumulative spend window.
+    """
+
+    def __init__(
+        self,
+        *,
+        db_path: str = ":memory:",
+        conn: sqlite3.Connection | None = None,
+        lock: threading.RLock | None = None,
+        clock_fn: Callable[[], float] | None = None,
+    ) -> None:
+        self._owns_conn = conn is None
+        self._lock = lock if lock is not None else threading.RLock()
+        self._clock = clock_fn if clock_fn is not None else time.time
+        if conn is not None:
+            self._conn = conn
+            self._finalizer = None
+        else:
+            self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._finalizer = weakref.finalize(self, self._conn.close)
+            if db_path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode=WAL;")
+                self._conn.execute("PRAGMA synchronous=FULL;")
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS budget_usage (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scope_kind TEXT NOT NULL,
+                    scope_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    amount TEXT NOT NULL,
+                    ts REAL NOT NULL,
+                    tx_id TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_budget_scope_ts ON budget_usage(scope_kind, scope_id, ts)"
+            )
+            self._conn.commit()
+        self._principal_budgets: dict[str, BudgetPolicy] = {}
+        self._lineage_budgets: dict[str, BudgetPolicy] = {}
+        self._default_principal_budget: BudgetPolicy | None = None
+        self._default_lineage_budget: BudgetPolicy | None = None
+
+    def close(self) -> None:
+        with self._lock:
+            if self._finalizer is not None:
+                self._finalizer()
+
+    def set_principal_budget(self, principal_id: str, policy: BudgetPolicy) -> None:
+        with self._lock:
+            self._principal_budgets[principal_id] = policy
+
+    def set_lineage_budget(self, root_token_id: str, policy: BudgetPolicy) -> None:
+        with self._lock:
+            self._lineage_budgets[root_token_id] = policy
+
+    def set_default_principal_budget(self, policy: BudgetPolicy | None) -> None:
+        with self._lock:
+            self._default_principal_budget = policy
+
+    def set_default_lineage_budget(self, policy: BudgetPolicy | None) -> None:
+        with self._lock:
+            self._default_lineage_budget = policy
+
+    def usage_in_window(
+        self,
+        scope_kind: str,
+        scope_id: str,
+        window_seconds: float,
+        now: float | None = None,
+    ) -> tuple[Decimal, int]:
+        with self._lock:
+            t_now = self._clock() if now is None else float(now)
+            cutoff = t_now - window_seconds
+            rows = self._conn.execute(
+                """
+                SELECT amount FROM budget_usage
+                WHERE scope_kind = ? AND scope_id = ? AND ts > ?
+                """,
+                (scope_kind, scope_id, cutoff),
+            ).fetchall()
+            total = Decimal("0")
+            for (amt_str,) in rows:
+                total += Decimal(amt_str)
+            return total, len(rows)
+
+    def _check_scope(
+        self,
+        scope_kind: str,
+        scope_id: str,
+        policy: BudgetPolicy,
+        amount: Decimal,
+        t_now: float,
+    ) -> list[str]:
+        bad: list[str] = []
+        spent, calls = self.usage_in_window(scope_kind, scope_id, policy.window_seconds, now=t_now)
+        if policy.max_calls_per_window is not None and (calls + 1) > policy.max_calls_per_window:
+            bad.append(
+                f"{scope_kind} {scope_id!r} call rate limit exceeded: "
+                f"{calls + 1} > {policy.max_calls_per_window} calls in {policy.window_seconds}s window"
+            )
+        if policy.max_cumulative_amount is not None and (spent + amount) > policy.max_cumulative_amount:
+            bad.append(
+                f"{scope_kind} {scope_id!r} cumulative budget exceeded: "
+                f"{spent} + {amount} > {policy.max_cumulative_amount} in {policy.window_seconds}s window"
+            )
+        return bad
+
+    def check(
+        self,
+        principal_id: str,
+        root_token_id: str,
+        action: str,
+        amount: Decimal,
+        now: float | None = None,
+    ) -> list[str]:
+        with self._lock:
+            t_now = self._clock() if now is None else float(now)
+            bad: list[str] = []
+            p_pol = self._principal_budgets.get(principal_id, self._default_principal_budget)
+            if p_pol is not None:
+                bad.extend(self._check_scope("principal", principal_id, p_pol, amount, t_now))
+            l_pol = self._lineage_budgets.get(root_token_id, self._default_lineage_budget)
+            if l_pol is not None:
+                bad.extend(self._check_scope("lineage", root_token_id, l_pol, amount, t_now))
+            return bad
+
+    def record(
+        self,
+        principal_id: str,
+        root_token_id: str,
+        action: str,
+        amount: Decimal,
+        tx_id: str,
+        now: float | None = None,
+    ) -> None:
+        with self._lock:
+            t_now = self._clock() if now is None else float(now)
+            amt_str = format(amount, "f")
+            self._conn.execute(
+                """
+                INSERT INTO budget_usage (scope_kind, scope_id, action, amount, ts, tx_id)
+                VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "principal", principal_id, action, amt_str, t_now, tx_id,
+                    "lineage", root_token_id, action, amt_str, t_now, tx_id,
+                ),
+            )
+            self._conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Cryptographic Policy Lineage & Non-Relaxation Anchors
+# ---------------------------------------------------------------------------
+
+class PolicyRelaxationError(InvariantViolation):
+    """Raised when a proposed policy update relaxes root or current safety bounds."""
+
+    def __init__(self, report: RefinementReport) -> None:
+        self.report = report
+        self.counterexample = report.counterexample
+        super().__init__("POLICY-LINEAGE", report.reason)
+
+
+@dataclass(frozen=True)
+class PolicyAnchor:
+    """Immutable hash-chained, HMAC-signed snapshot of an admissible Policy."""
+    seq: int
+    author_id: str
+    policy_digest: str
+    policy_json: str
+    prev_hash: str
+    anchor_hash: str
+    signature: str
+
+    def policy(self) -> Policy:
+        return Policy.from_dict(json.loads(self.policy_json))
+
+    def body(self) -> dict[str, Any]:
+        return {
+            "seq": self.seq,
+            "author_id": self.author_id,
+            "policy_digest": self.policy_digest,
+            "policy": json.loads(self.policy_json),
+            "prev_hash": self.prev_hash,
+        }
+
+    def compute_hash(self) -> str:
+        return sha256_hex(canonical_json(self.body()))
+
+    def to_dict(self) -> dict[str, Any]:
+        d = self.body()
+        d["anchor_hash"] = self.anchor_hash
+        d["signature"] = self.signature
+        return d
+
+
+class PolicyAnchorChain:
+    """Hash-chained, HMAC-signed monotonic policy lineage rooted at Policy_0.
+
+    Policies may tighten dynamically at runtime, but every transition must:
+    1. Carry a valid HMAC signature from the policy authority key.
+    2. Satisfy exact unbounded symbolic non-relaxation against BOTH Policy_0
+       (the root policy) and the immediately preceding policy.
+    """
+
+    def __init__(
+        self,
+        root_policy: Policy,
+        *,
+        author_id: str = "root",
+        authority_key: bytes | None = None,
+        db_path: str = ":memory:",
+        conn: sqlite3.Connection | None = None,
+        lock: threading.RLock | None = None,
+    ) -> None:
+        self._authority_key = authority_key if authority_key is not None else secrets.token_bytes(32)
+        self._lock = lock if lock is not None else threading.RLock()
+        if conn is not None:
+            self._conn = conn
+            self._finalizer = None
+        else:
+            self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._finalizer = weakref.finalize(self, self._conn.close)
+            if db_path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode=WAL;")
+                self._conn.execute("PRAGMA synchronous=FULL;")
+        with self._lock:
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS policy_anchors (
+                    seq INTEGER PRIMARY KEY,
+                    author_id TEXT NOT NULL,
+                    policy_digest TEXT NOT NULL,
+                    policy_json TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL,
+                    anchor_hash TEXT NOT NULL,
+                    signature TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.commit()
+            row = self._conn.execute("SELECT COUNT(*) FROM policy_anchors").fetchone()
+            if row[0] == 0:
+                self._insert_anchor(seq=0, author_id=author_id, policy=root_policy, prev_hash=GENESIS_HASH)
+            else:
+                # Restored from SQLite (e.g. process restart): verify the full
+                # persisted lineage before it can be trusted. Fail closed.
+                self.require_valid_chain()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._finalizer is not None:
+                self._finalizer()
+
+    def _sign_anchor(self, seq: int, anchor_hash: str) -> str:
+        msg = f"policy_anchor:{seq}:{anchor_hash}".encode("utf-8")
+        return hmac.new(self._authority_key, msg, hashlib.sha256).hexdigest()
+
+    def _sign_proposal(self, next_seq: int, prev_hash: str, author_id: str, policy_digest: str) -> str:
+        msg = f"policy_propose:{next_seq}:{prev_hash}:{author_id}:{policy_digest}".encode("utf-8")
+        return hmac.new(self._authority_key, msg, hashlib.sha256).hexdigest()
+
+    def _insert_anchor(self, *, seq: int, author_id: str, policy: Policy, prev_hash: str) -> PolicyAnchor:
+        policy_dict = policy.to_dict()
+        policy_json = canonical_json(policy_dict)
+        policy_digest = policy.digest()
+        body = {
+            "seq": seq,
+            "author_id": author_id,
+            "policy_digest": policy_digest,
+            "policy": policy_dict,
+            "prev_hash": prev_hash,
+        }
+        anchor_hash = sha256_hex(canonical_json(body))
+        sig = self._sign_anchor(seq, anchor_hash)
+        self._conn.execute(
+            """
+            INSERT INTO policy_anchors (
+                seq, author_id, policy_digest, policy_json, prev_hash, anchor_hash, signature
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (seq, author_id, policy_digest, policy_json, prev_hash, anchor_hash, sig),
+        )
+        self._conn.commit()
+        return PolicyAnchor(
+            seq=seq,
+            author_id=author_id,
+            policy_digest=policy_digest,
+            policy_json=policy_json,
+            prev_hash=prev_hash,
+            anchor_hash=anchor_hash,
+            signature=sig,
+        )
+
+    @staticmethod
+    def _row_to_anchor(row: tuple[Any, ...]) -> PolicyAnchor:
+        return PolicyAnchor(
+            seq=row[0],
+            author_id=row[1],
+            policy_digest=row[2],
+            policy_json=row[3],
+            prev_hash=row[4],
+            anchor_hash=row[5],
+            signature=row[6],
+        )
+
+    @property
+    def anchors(self) -> list[PolicyAnchor]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT seq, author_id, policy_digest, policy_json, prev_hash, anchor_hash, signature
+                FROM policy_anchors
+                ORDER BY seq ASC
+                """
+            ).fetchall()
+            return [self._row_to_anchor(r) for r in rows]
+
+    @property
+    def head(self) -> str:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT anchor_hash FROM policy_anchors ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            return row[0] if row else GENESIS_HASH
+
+    @property
+    def root_policy(self) -> Policy:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT policy_json FROM policy_anchors WHERE seq = 0"
+            ).fetchone()
+            return Policy.from_dict(json.loads(row[0]))
+
+    @property
+    def current_policy(self) -> Policy:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT policy_json FROM policy_anchors ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            return Policy.from_dict(json.loads(row[0]))
+
+    def authorize_update(self, new_policy: Policy, author_id: str) -> str:
+        """Mint an authority HMAC signature authorizing the next policy transition."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT seq, anchor_hash FROM policy_anchors ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            next_seq = (row[0] + 1) if row else 0
+            prev_hash = row[1] if row else GENESIS_HASH
+            return self._sign_proposal(next_seq, prev_hash, author_id, new_policy.digest())
+
+    def propose_update(self, new_policy: Policy, author_id: str, signature: str) -> PolicyAnchor:
+        """Verify authority signature and exact monotonic non-relaxation, then append."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT seq, anchor_hash FROM policy_anchors ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+            next_seq = (row[0] + 1) if row else 0
+            prev_hash = row[1] if row else GENESIS_HASH
+            expected_sig = self._sign_proposal(next_seq, prev_hash, author_id, new_policy.digest())
+            if not isinstance(signature, str) or not hmac.compare_digest(signature, expected_sig):
+                raise InvariantViolation(
+                    "POLICY-LINEAGE",
+                    "policy update rejected: invalid or forged authority signature",
+                )
+            root_rep = verify_monotonic_refinement(self.root_policy, new_policy)
+            if not root_rep.is_refinement:
+                raise PolicyRelaxationError(root_rep)
+            cur_rep = verify_monotonic_refinement(self.current_policy, new_policy)
+            if not cur_rep.is_refinement:
+                raise PolicyRelaxationError(cur_rep)
+            return self._insert_anchor(
+                seq=next_seq,
+                author_id=author_id,
+                policy=new_policy,
+                prev_hash=prev_hash,
+            )
+
+    def verify_chain(self) -> tuple[bool, list[str]]:
+        """Verify hash chain, HMAC signatures, policy digests, and monotonic non-relaxation."""
+        bad: list[str] = []
+        anchors = self.anchors
+        if not anchors:
+            return False, ["policy anchor chain is empty"]
+        prev = GENESIS_HASH
+        root_pol: Policy | None = None
+        prev_pol: Policy | None = None
+        for i, a in enumerate(anchors):
+            if a.seq != i:
+                bad.append(f"anchor {i}: sequence gap (got {a.seq})")
+            if a.prev_hash != prev:
+                bad.append(f"anchor {i}: prev_hash mismatch")
+            pol = a.policy()
+            if a.policy_digest != pol.digest():
+                bad.append(f"anchor {i}: policy_digest mismatch")
+            if a.compute_hash() != a.anchor_hash:
+                bad.append(f"anchor {i}: anchor_hash mismatch (tampered)")
+            expected_sig = self._sign_anchor(a.seq, a.anchor_hash)
+            if not hmac.compare_digest(a.signature, expected_sig):
+                bad.append(f"anchor {i}: HMAC signature invalid (tampered or foreign)")
+            if root_pol is None:
+                root_pol = pol
+            else:
+                r_root = verify_monotonic_refinement(root_pol, pol)
+                if not r_root.is_refinement:
+                    bad.append(f"anchor {i}: relaxes root policy ({r_root.reason})")
+                if prev_pol is not None:
+                    r_prev = verify_monotonic_refinement(prev_pol, pol)
+                    if not r_prev.is_refinement:
+                        bad.append(f"anchor {i}: relaxes previous policy ({r_prev.reason})")
+            prev_pol = pol
+            prev = a.anchor_hash
+        return not bad, bad
+
+    def require_valid_chain(self) -> None:
+        """Raise InvariantViolation unless the persisted anchor chain verifies completely."""
+        try:
+            ok, problems = self.verify_chain()
+        except Exception as exc:  # malformed persisted rows must also fail closed
+            ok, problems = False, [f"policy anchor chain unreadable: {type(exc).__name__}: {exc}"]
+        if not ok:
+            raise InvariantViolation(
+                "policy_lineage",
+                "persisted policy anchor chain failed verification (fail closed): " + "; ".join(problems),
+            )
+
+    def export_chain(self) -> list[dict[str, Any]]:
+        """Export canonical JSON-serializable anchors for cross-language verification."""
+        return [a.to_dict() for a in self.anchors]
+
+
 class VerboundKernel(TransactionalEngine):
     """The Verbound Proof-Carrying Agent Kernel: Layer 1 + Layer 2 in one boundary."""
 
@@ -1070,15 +1550,44 @@ class VerboundKernel(TransactionalEngine):
         signing_key: bytes | None = None,
         provenance_secret: bytes | None = None,
         verifier_secret: bytes | None = None,
+        policy_authority_key: bytes | None = None,
+        policy_author: str = "root",
+        budget_clock_fn: Callable[[], float] | None = None,
     ) -> None:
         self.state = state or WorldState()
         self.ledger = CausalLedger(db_path=db_path, signing_key=signing_key)
         super().__init__(self.state, self.ledger)
-        self.policy = policy
+        self.budgets = BudgetLedger(
+            conn=self.ledger._conn,
+            lock=self.ledger._lock,
+            clock_fn=budget_clock_fn,
+        )
+        self.policy_chain = PolicyAnchorChain(
+            policy,
+            author_id=policy_author,
+            authority_key=policy_authority_key,
+            conn=self.ledger._conn,
+            lock=self.ledger._lock,
+        )
+        # Fail closed on startup: a tampered, loosened, or foreign-signed persisted
+        # policy lineage must never become the active policy after a restart.
+        try:
+            self.policy_chain.require_valid_chain()
+            active_policy = self.policy_chain.current_policy
+        except InvariantViolation:
+            self.ledger.close()
+            raise
+        except Exception as exc:
+            self.ledger.close()
+            raise InvariantViolation(
+                "policy_lineage",
+                f"persisted policy anchor chain unreadable on startup (fail closed): {type(exc).__name__}: {exc}",
+            ) from exc
+        self.policy = active_policy
         self.provenance = ProvenanceAuthority(secret=provenance_secret)
         self._tick = 0
         self.verifier = ProofVerifier(
-            policy,
+            active_policy,
             self.state.root,
             lambda: self.ledger.head,
             provenance=self.provenance,
@@ -1113,6 +1622,70 @@ class VerboundKernel(TransactionalEngine):
     ) -> ApprovalToken:
         with self._lock:
             return self.verifier.mint_approval(approver, action, args, state_root=state_root)
+
+    def apply_policy_update(
+        self,
+        new_policy: Policy,
+        author_id: str,
+        signature: str,
+    ) -> PolicyAnchor:
+        """Atomically verify and apply a signed monotonic policy update."""
+        with self._lock:
+            root = self.state.root()
+            try:
+                anchor = self.policy_chain.propose_update(new_policy, author_id, signature)
+            except PolicyRelaxationError as exc:
+                self.ledger.append(
+                    tx_id="-",
+                    kind="policy_update_rejected",
+                    agent_id=author_id,
+                    action="apply_policy_update",
+                    proof_digest=None,
+                    state_before=root,
+                    state_after=root,
+                    counterfactual={"applied": False},
+                    detail={
+                        "reason": exc.report.reason,
+                        "counterexample": exc.counterexample,
+                        "proposed_policy_digest": new_policy.digest(),
+                    },
+                )
+                raise
+            except InvariantViolation as exc:
+                self.ledger.append(
+                    tx_id="-",
+                    kind="policy_update_rejected",
+                    agent_id=author_id,
+                    action="apply_policy_update",
+                    proof_digest=None,
+                    state_before=root,
+                    state_after=root,
+                    counterfactual={"applied": False},
+                    detail={
+                        "reason": exc.reason,
+                        "proposed_policy_digest": new_policy.digest(),
+                    },
+                )
+                raise
+
+            self.policy = new_policy
+            self.verifier.policy = new_policy
+            self.ledger.append(
+                tx_id=f"pol-{anchor.seq}",
+                kind="policy_update",
+                agent_id=author_id,
+                action="apply_policy_update",
+                proof_digest=None,
+                state_before=root,
+                state_after=root,
+                counterfactual={"applied": True, "seq": anchor.seq},
+                detail={
+                    "seq": anchor.seq,
+                    "policy_digest": anchor.policy_digest,
+                    "anchor_hash": anchor.anchor_hash,
+                },
+            )
+            return anchor
 
     def prove(self, req: ActionRequest) -> ActionProof:
         """Construct a proof or raise ProofConstructionError (and record the rejection)."""
@@ -1187,6 +1760,34 @@ class VerboundKernel(TransactionalEngine):
                     )
                     raise ExecutionRejected([reason])
 
+            # Cumulative & sliding-window SQLite WAL budget gate (principal + capability lineage)
+            cap = self.verifier.capability(proof.capability_id)
+            root_cap_id = self.verifier.root_capability_id(cap.token_id)
+            spend_amount = (
+                _dec(proof.args["amount"])
+                if proof.action in self.policy.amount_actions and proof.args.get("amount") is not None
+                else Decimal("0")
+            )
+            budget_bad = self.budgets.check(proof.agent_id, root_cap_id, proof.action, spend_amount)
+            if budget_bad:
+                root = self.state.root()
+                self.ledger.append(
+                    tx_id=tx_id or "-",
+                    kind="rejected",
+                    agent_id=proof.agent_id,
+                    action=proof.action,
+                    proof_digest=proof.digest(),
+                    state_before=root,
+                    state_after=root,
+                    counterfactual={"executed": False},
+                    detail={
+                        "stage": "budget_check",
+                        "violations": budget_bad,
+                        "root_capability_id": root_cap_id,
+                    },
+                )
+                raise ExecutionRejected(budget_bad)
+
             # I-2: IRREVERSIBLE actions require dual-principal approval bound to exact args & state root.
             if spec.effect_class == EffectClass.IRREVERSIBLE:
                 apr_bad = self.verifier.verify_and_consume_approval(approval, proof)
@@ -1225,6 +1826,7 @@ class VerboundKernel(TransactionalEngine):
 
             self.state.version += 1
             self.verifier.consume(proof)
+            self.budgets.record(proof.agent_id, root_cap_id, proof.action, spend_amount, tx_id)
             self._saga_steps.append(
                 _SagaStep(
                     tx_id=tx_id,

@@ -1,0 +1,4221 @@
+{
+  "format": "verbound-tcb-parity-v1",
+  "generator": "python3 verbound_kernel (deterministic token ids)",
+  "vectors": [
+    {
+      "expected_ok": true,
+      "name": "cap_root_valid",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000001",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "cap_multihop_valid",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000003",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "cap_all_chains_valid",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_ancestor_revoked",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000003",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [
+          "cap-0000000000000001"
+        ],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_leaf_consumed",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [
+          "cap-0000000000000002"
+        ],
+        "leaf_token_id": "cap-0000000000000002",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_unknown_leaf",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-does-not-exist",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_foreign_secret",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000003",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_tampered_holder",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "attacker",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000003",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_escalated_max_amount_resigned",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "044d60cb6ac955af4b4394b91cfdf352993b16369ef758d488437650e5052716",
+            "max_amount": "400",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000003",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_escalated_recipients_unsigned",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "read_record",
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "850370fa05cd537db1a6cb089412ab83f9edbb040707be4a444320778777fb9f",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000001"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-1",
+            "issuer_agent": "orch",
+            "mac": "23b73333c94390a7e1ab34ef578be275f5cdfa5196362a5c2a3468a10ae11ef5",
+            "max_amount": "300",
+            "parent_token_id": "cap-0000000000000001",
+            "recipients": [
+              "vendor_a",
+              "vendor_b"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000002"
+          },
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "worker-2",
+            "issuer_agent": "worker-1",
+            "mac": "2a62f9e9c0ba117e86b3beded13a83c0aec7ad26b6b45fc5e479214a97a4a59b",
+            "max_amount": "200",
+            "parent_token_id": "cap-0000000000000002",
+            "recipients": [
+              "vendor_a",
+              "vendor_b",
+              "escrow"
+            ],
+            "resources": [
+              "ops",
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000003"
+          }
+        ],
+        "consumed": [],
+        "leaf_token_id": "cap-0000000000000003",
+        "now": 0,
+        "op": "verify_capability_chain",
+        "revoked": [],
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "cap_expired",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": 5,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "e321a840d73dff0a19e406a39ffabf828c295673c9117460afe49e0f5bee877d",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000004"
+          }
+        ],
+        "leaf_token_id": "cap-0000000000000004",
+        "now": 6,
+        "op": "verify_capability_chain",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "cap_not_yet_expired",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": 5,
+            "holder": "orch",
+            "issuer_agent": "root",
+            "mac": "e321a840d73dff0a19e406a39ffabf828c295673c9117460afe49e0f5bee877d",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000004"
+          }
+        ],
+        "leaf_token_id": "cap-0000000000000004",
+        "now": 5,
+        "op": "verify_capability_chain",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "proof_valid",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_stale_state_root",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "0000000000000000000000000000000000000000000000000000000000000000",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_stale_history_hash",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_policy_changed",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "0310b5c5349e57a202631fec215789a84052af07c44009d2b49496b9645c34b9",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_altered_args",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "499",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_forged_mac",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "0000000000000000000000000000000000000000000000000000000000000000",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_revoked_capability",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [
+          "cap-0000000000000005"
+        ],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_consumed_capability",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [
+          "cap-0000000000000005"
+        ],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_unknown_capability",
+      "request": {
+        "capabilities": [],
+        "consumed": [],
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "proof_replay_after_execution_stale",
+      "request": {
+        "capabilities": [
+          {
+            "actions": [
+              "transfer"
+            ],
+            "expires_at": null,
+            "holder": "agent-1",
+            "issuer_agent": "root",
+            "mac": "6b2d6f772d62dec894fb92ec84432d16eb0b8f6e4a642fd8912c6bd5dbf58219",
+            "max_amount": "500",
+            "parent_token_id": null,
+            "recipients": [
+              "vendor_a"
+            ],
+            "resources": [
+              "treasury"
+            ],
+            "single_use": false,
+            "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "token_id": "cap-0000000000000005"
+          }
+        ],
+        "consumed": [],
+        "history_hash": "27514c85bd4c9f72fd5ba60d36d82443f892eee7c5e2207cdd5a511b211ec52e",
+        "now": 0,
+        "op": "verify_proof",
+        "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+        "proof": {
+          "action": "transfer",
+          "agent_id": "agent-1",
+          "args": {
+            "amount": "100",
+            "recipient": "vendor_a",
+            "resource": "treasury"
+          },
+          "capability_digest": "c50b8bdd35d556b5363985b09bc4e538e47db5fc05c7aa8cc1386618ba7f0621",
+          "capability_id": "cap-0000000000000005",
+          "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "mac": "08b65720aa1afd838e882bf96c7f909a424b9f300c885e45bca82fc9d2c7a298",
+          "obligations": [
+            "capability_holder_matches",
+            "state_root_fresh",
+            "action_admitted",
+            "provenance_verified:resource",
+            "provenance_verified:recipient",
+            "provenance_verified:amount",
+            "resource_admitted",
+            "recipient_admitted",
+            "amount_within_bounds"
+          ],
+          "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+          "state_root": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3"
+        },
+        "revoked": [],
+        "state_root": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+        "verifier_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "ledger_valid",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9780",
+                "counterfactual": "9900"
+              },
+              "accounts.vendor_a": {
+                "actual": "220",
+                "counterfactual": "100"
+              },
+              "version": {
+                "actual": 2,
+                "counterfactual": 1
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "kind": "transition",
+            "parent_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "proof_digest": "ebd53750c1b64821bc4dda394713c6eeb6b2ffa2cedef21818bab207e6df73d6",
+            "seq": 1,
+            "signature": "002b87359e02feda46553fc85a323030c9ab55a6a761b228ffb23f97d3533e61",
+            "state_after": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "state_before": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "tx_id": "tx-0002"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "executed": false
+            },
+            "detail": {
+              "stage": "proof_construction",
+              "violations": [
+                "amount 5000 outside policy bounds [1, 1000]"
+              ]
+            },
+            "entry_hash": "c21df47686534ca9041cffe80f6a3df333331a94b61e612039004907ce781300",
+            "kind": "rejected",
+            "parent_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "proof_digest": null,
+            "seq": 3,
+            "signature": "a2f718ff0fcb9d9a7de2bdcec5013d71dfab43de29d7b42f1f93d05533ca59f2",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "tx_id": "-"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "ledger_row_deleted",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "executed": false
+            },
+            "detail": {
+              "stage": "proof_construction",
+              "violations": [
+                "amount 5000 outside policy bounds [1, 1000]"
+              ]
+            },
+            "entry_hash": "c21df47686534ca9041cffe80f6a3df333331a94b61e612039004907ce781300",
+            "kind": "rejected",
+            "parent_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "proof_digest": null,
+            "seq": 3,
+            "signature": "a2f718ff0fcb9d9a7de2bdcec5013d71dfab43de29d7b42f1f93d05533ca59f2",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "tx_id": "-"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "ledger_row_tampered",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9780",
+                "counterfactual": "9900"
+              },
+              "accounts.vendor_a": {
+                "actual": "220",
+                "counterfactual": "100"
+              },
+              "version": {
+                "actual": 2,
+                "counterfactual": 1
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ],
+              "tampered": true
+            },
+            "entry_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "kind": "transition",
+            "parent_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "proof_digest": "ebd53750c1b64821bc4dda394713c6eeb6b2ffa2cedef21818bab207e6df73d6",
+            "seq": 1,
+            "signature": "002b87359e02feda46553fc85a323030c9ab55a6a761b228ffb23f97d3533e61",
+            "state_after": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "state_before": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "tx_id": "tx-0002"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "executed": false
+            },
+            "detail": {
+              "stage": "proof_construction",
+              "violations": [
+                "amount 5000 outside policy bounds [1, 1000]"
+              ]
+            },
+            "entry_hash": "c21df47686534ca9041cffe80f6a3df333331a94b61e612039004907ce781300",
+            "kind": "rejected",
+            "parent_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "proof_digest": null,
+            "seq": 3,
+            "signature": "a2f718ff0fcb9d9a7de2bdcec5013d71dfab43de29d7b42f1f93d05533ca59f2",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "tx_id": "-"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "ledger_rows_reordered",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9780",
+                "counterfactual": "9900"
+              },
+              "accounts.vendor_a": {
+                "actual": "220",
+                "counterfactual": "100"
+              },
+              "version": {
+                "actual": 2,
+                "counterfactual": 1
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "kind": "transition",
+            "parent_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "proof_digest": "ebd53750c1b64821bc4dda394713c6eeb6b2ffa2cedef21818bab207e6df73d6",
+            "seq": 1,
+            "signature": "002b87359e02feda46553fc85a323030c9ab55a6a761b228ffb23f97d3533e61",
+            "state_after": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "state_before": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "tx_id": "tx-0002"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "executed": false
+            },
+            "detail": {
+              "stage": "proof_construction",
+              "violations": [
+                "amount 5000 outside policy bounds [1, 1000]"
+              ]
+            },
+            "entry_hash": "c21df47686534ca9041cffe80f6a3df333331a94b61e612039004907ce781300",
+            "kind": "rejected",
+            "parent_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "proof_digest": null,
+            "seq": 3,
+            "signature": "a2f718ff0fcb9d9a7de2bdcec5013d71dfab43de29d7b42f1f93d05533ca59f2",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "tx_id": "-"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "ledger_foreign_key",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9780",
+                "counterfactual": "9900"
+              },
+              "accounts.vendor_a": {
+                "actual": "220",
+                "counterfactual": "100"
+              },
+              "version": {
+                "actual": 2,
+                "counterfactual": 1
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "kind": "transition",
+            "parent_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "proof_digest": "ebd53750c1b64821bc4dda394713c6eeb6b2ffa2cedef21818bab207e6df73d6",
+            "seq": 1,
+            "signature": "002b87359e02feda46553fc85a323030c9ab55a6a761b228ffb23f97d3533e61",
+            "state_after": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "state_before": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "tx_id": "tx-0002"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "executed": false
+            },
+            "detail": {
+              "stage": "proof_construction",
+              "violations": [
+                "amount 5000 outside policy bounds [1, 1000]"
+              ]
+            },
+            "entry_hash": "c21df47686534ca9041cffe80f6a3df333331a94b61e612039004907ce781300",
+            "kind": "rejected",
+            "parent_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "proof_digest": null,
+            "seq": 3,
+            "signature": "a2f718ff0fcb9d9a7de2bdcec5013d71dfab43de29d7b42f1f93d05533ca59f2",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "tx_id": "-"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "ledger_tail_truncated_ok_prefix",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9780",
+                "counterfactual": "9900"
+              },
+              "accounts.vendor_a": {
+                "actual": "220",
+                "counterfactual": "100"
+              },
+              "version": {
+                "actual": 2,
+                "counterfactual": 1
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "kind": "transition",
+            "parent_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "proof_digest": "ebd53750c1b64821bc4dda394713c6eeb6b2ffa2cedef21818bab207e6df73d6",
+            "seq": 1,
+            "signature": "002b87359e02feda46553fc85a323030c9ab55a6a761b228ffb23f97d3533e61",
+            "state_after": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "state_before": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "tx_id": "tx-0002"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "ledger_rewritten_without_key",
+      "request": {
+        "entries": [
+          {
+            "action": "transfer",
+            "agent_id": "mallory",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9900",
+                "counterfactual": "10000"
+              },
+              "accounts.vendor_a": {
+                "actual": "100",
+                "counterfactual": "0"
+              },
+              "version": {
+                "actual": 1,
+                "counterfactual": 0
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "824c49d7bc6c1930a2a7735f19eaa3a650724b8a3c02a13366f2313d2db24f39",
+            "kind": "transition",
+            "parent_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "05c299fec689f1f4fda6673280bc4ee971a093cc639687cb214767e4a2f9c255",
+            "seq": 0,
+            "signature": "16efe9948792432ad197ec44d6b04ca3085d4535099e276a4914d4afdfd7d150",
+            "state_after": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "state_before": "be1a7962e859a4b272d5cc422ff5da8f24b80991cd7caaeb6ba3ae3c68b9f4c3",
+            "tx_id": "tx-0001"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9780",
+                "counterfactual": "9900"
+              },
+              "accounts.vendor_a": {
+                "actual": "220",
+                "counterfactual": "100"
+              },
+              "version": {
+                "actual": 2,
+                "counterfactual": 1
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "kind": "transition",
+            "parent_hash": "49a74df7a92b080ee1054075d26bba11e0de6a1529acd87b398778c29250855b",
+            "proof_digest": "ebd53750c1b64821bc4dda394713c6eeb6b2ffa2cedef21818bab207e6df73d6",
+            "seq": 1,
+            "signature": "002b87359e02feda46553fc85a323030c9ab55a6a761b228ffb23f97d3533e61",
+            "state_after": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "state_before": "cbd76e38410aef090bf1c22b7aad8d33149a62162a2278a46d3b59cd4e4c5f7f",
+            "tx_id": "tx-0002"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "accounts.treasury": {
+                "actual": "9640",
+                "counterfactual": "9780"
+              },
+              "accounts.vendor_a": {
+                "actual": "360",
+                "counterfactual": "220"
+              },
+              "version": {
+                "actual": 3,
+                "counterfactual": 2
+              }
+            },
+            "detail": {
+              "approver_id": null,
+              "capability_id": "cap-0000000000000006",
+              "capability_parent": null,
+              "effect_class": "compensatable",
+              "obligations": [
+                "capability_holder_matches",
+                "state_root_fresh",
+                "action_admitted",
+                "provenance_verified:resource",
+                "provenance_verified:recipient",
+                "provenance_verified:amount",
+                "resource_admitted",
+                "recipient_admitted",
+                "amount_within_bounds"
+              ]
+            },
+            "entry_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "kind": "transition",
+            "parent_hash": "9e00b2d698f7d1d347319fc65616a1d55ddb02e14ff230fd88be48a686b14317",
+            "proof_digest": "9e71de121e51a26ecda24b09b12e0b91a947a4b5ec64e8b0035447413760259f",
+            "seq": 2,
+            "signature": "76c6bd257a2d4afa5ce8e7aed74f99894db1ab15409a5059615159d208a2b636",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "78f59388240cdf66bd12f4bc8297d9bfc306af7325838cf8b4a2b763b5ff7d93",
+            "tx_id": "tx-0003"
+          },
+          {
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "counterfactual": {
+              "executed": false
+            },
+            "detail": {
+              "stage": "proof_construction",
+              "violations": [
+                "amount 5000 outside policy bounds [1, 1000]"
+              ]
+            },
+            "entry_hash": "c21df47686534ca9041cffe80f6a3df333331a94b61e612039004907ce781300",
+            "kind": "rejected",
+            "parent_hash": "4c3865dd3395ee5f5109f27794cb41bf8da3920afc39d54df72c5a2541c02dda",
+            "proof_digest": null,
+            "seq": 3,
+            "signature": "a2f718ff0fcb9d9a7de2bdcec5013d71dfab43de29d7b42f1f93d05533ca59f2",
+            "state_after": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "state_before": "f86a75a10a72bd6375b9f1b332a98cf99ec1e6351f2255525161cf52d656fcea",
+            "tx_id": "-"
+          }
+        ],
+        "op": "verify_ledger",
+        "signing_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "policy_lineage_valid_tightening",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "43b1c2bf8d3ba0ec995c0e9f106fab910f2d70fa90dc2c26155475502c914a26",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "a049b3fcab921fa4b1fd7216e7f147155c5c29d2cc6b4b0e7897a22edf2002b4",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "1b7f77ef70ca0c70cb2427f8c0f5e3da8c3f698eacb00e641fb373958d2c4a98"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": true,
+      "name": "policy_lineage_root_only",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_foreign_key",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "43b1c2bf8d3ba0ec995c0e9f106fab910f2d70fa90dc2c26155475502c914a26",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "a049b3fcab921fa4b1fd7216e7f147155c5c29d2cc6b4b0e7897a22edf2002b4",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "1b7f77ef70ca0c70cb2427f8c0f5e3da8c3f698eacb00e641fb373958d2c4a98"
+          }
+        ],
+        "authority_key_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_forged_signature",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "43b1c2bf8d3ba0ec995c0e9f106fab910f2d70fa90dc2c26155475502c914a26",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "a049b3fcab921fa4b1fd7216e7f147155c5c29d2cc6b4b0e7897a22edf2002b4",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_broken_prev_hash",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "43b1c2bf8d3ba0ec995c0e9f106fab910f2d70fa90dc2c26155475502c914a26",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "a049b3fcab921fa4b1fd7216e7f147155c5c29d2cc6b4b0e7897a22edf2002b4",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 2,
+            "signature": "1b7f77ef70ca0c70cb2427f8c0f5e3da8c3f698eacb00e641fb373958d2c4a98"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_anchor_deleted",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "43b1c2bf8d3ba0ec995c0e9f106fab910f2d70fa90dc2c26155475502c914a26",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "a049b3fcab921fa4b1fd7216e7f147155c5c29d2cc6b4b0e7897a22edf2002b4",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "1b7f77ef70ca0c70cb2427f8c0f5e3da8c3f698eacb00e641fb373958d2c4a98"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_relaxation_amount_max_signed",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "9cb944e3e06d1f245705b2cd4ad83a204640a228837e3cf7599b88c2b3442887",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "0e3998645d7451556e8d334423a83bc16049cbedd4dcbecc4242b8a63e584f7c",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "81ed47febfa99c8299e644a77b98e50231127c5f94768a2d795b3bfbe34e2f04"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_relaxation_allowed_actions_signed",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "741857535e45558aaaad4a7d0d04d2090a6afe3b46627d2d50fe223b4fa43f0b",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "admin_override",
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "ee6cfb1eab000f30798fbb81eecc906da9ec8eb7d37ad86a70dce809541c07cc",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "4ccd7d9053140c21c5813f216121e0668aafa8cf51e238ddb74662b49932db38"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_relaxation_resource_allowlist_signed",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "7f933919a1863c45c93758c38819d9c759acc979cfd3065c723a513de8abaa2a",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury",
+                "vault"
+              ]
+            },
+            "policy_digest": "6ac2b33724583b2d3d8173b6aebeee0b086f963f96b9d62e9f3567e44421faa6",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "59e261f24f06e064f08154f730ef20387bca4a7c99ff2835ea4f9f7893d07141"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_relaxation_recipient_allowlist_signed",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "17c4337321fa14b378708c50999455f1b082015ccaa1cf0f5c7fc1d553d158f1",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "3d4b1e953255784fdbe1c49c44d2c77fa99f593e1d4c8922db333e98a341b906",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "fbd87e4e00b1f4f9340660223d4740ace4530fdeec4c9f3a27aae9dd96eaedb3"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_relaxation_provenance_signed",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "e9dbc9f22550c37f5dc81ee4b727b54a9875eeb45df2c86c268a3fbbb14ebcee",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": false,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "b6fb9d59a1f5be74f66c330550810f1428fa59d6dcdfb277abc61b33adbb7433",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "ce8210896001723a5dc1046092210c8a7be0b4ec14489397d85f22ca32a7887f"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    },
+    {
+      "expected_ok": false,
+      "name": "policy_lineage_relaxation_privileged_args_signed",
+      "request": {
+        "anchors": [
+          {
+            "anchor_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "1000",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a",
+                "vendor_b"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "55ecf2780f34ca89b23d9187a835cf6acad60fe5ee9fa4f6a5415625688319cd",
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "seq": 0,
+            "signature": "f8ce4cb365dce7e76b1d393d7a5571ebe6e75988c28675bd64a1b119dab6ad5e"
+          },
+          {
+            "anchor_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "author_id": "root",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer",
+                "wire_settlement",
+                "write_record"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "800",
+              "amount_min": "1",
+              "privileged_args": [
+                "amount",
+                "recipient",
+                "resource"
+              ],
+              "recipient_allowlist": [
+                "escrow",
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "7899f86ccc1afa6ee9a7726007d8aafad3c2942c2052de5c46a2c2b39e4eaa58",
+            "prev_hash": "ecde235318e6ab5bb57c5a3f39eff99968a063ca5acad7f156aea34b181eb3f9",
+            "seq": 1,
+            "signature": "af5fa7efe71dbde77da0798dd114d8b3cd8a6d24244cae8a788ff17807b9e79f"
+          },
+          {
+            "anchor_hash": "5213044787c89d093386dcd71f3fe6f6c47135d18bded9c859990210fc3cf31d",
+            "author_id": "security-officer",
+            "policy": {
+              "action_privileged_args": [
+                [
+                  "write_record",
+                  [
+                    "resource",
+                    "value"
+                  ]
+                ]
+              ],
+              "allowed_actions": [
+                "read_record",
+                "transfer"
+              ],
+              "amount_actions": [
+                "transfer",
+                "wire_settlement"
+              ],
+              "amount_max": "500",
+              "amount_min": "1",
+              "privileged_args": [
+                "recipient"
+              ],
+              "recipient_allowlist": [
+                "vendor_a"
+              ],
+              "require_trusted_provenance": true,
+              "resource_allowlist": [
+                "config",
+                "ledger_main",
+                "ops",
+                "treasury"
+              ]
+            },
+            "policy_digest": "93e762b84eb0c04a1b6571240a4b5c869d5d1fab67d111e2ca65d6873cc0e113",
+            "prev_hash": "a9af12075509e87ccf581b91031707ea1d34aa714a1cb2523558af497ee0bf8f",
+            "seq": 2,
+            "signature": "31e9e2df6cf2bcb43889b6b8ffaaa7f512162d5986c6d06d00568824f12f3987"
+          }
+        ],
+        "authority_key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "op": "verify_policy_lineage"
+      }
+    }
+  ]
+}
