@@ -570,5 +570,758 @@
       "proposed_calls": 0,
       "proposed_amount": "0"
     }
+  },
+  {
+    "name": "v05_valid_sealed_usage_chain_and_policy",
+    "expected_ok": true,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 2,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_valid_sealed_chain_after_signed_replenishment",
+    "expected_ok": true,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        },
+        {
+          "seq": 2,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000200.0,
+          "tx_id": "tx-2",
+          "prev_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "record_hash": "76945012855f9c372a0fa99ec031cb05215408372ac540f86e99d4fd55cb542f",
+          "seal_mac": "d0887d457e7285e7424712b9a68777069930016727074a33deb536c5c3f740b3"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 3,
+        "head_hash": "76945012855f9c372a0fa99ec031cb05215408372ac540f86e99d4fd55cb542f",
+        "seal_mac": "d03d1bca4847d54fcd608da6ba4e8f4c30c5e4eac49f5bac90f277039c115284"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-v05-001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 1,
+          "add_amount": "200.00",
+          "reason": "v0.5 signed top-up",
+          "issued_at": 1700000250,
+          "expires_at": 1700003850,
+          "record_hash": "2fc97dacec182db85af8b036707acb9274be28cc3b9fcf7c42e200544a199a69",
+          "signature_hex": "d087ef839dcb43a276c3a79c9f2d7ee162f2fd9351cf8f74219c41dc0b11374375a62b0df37256195521ecb7b3fa1ba6e3e7c96ae85897a15ec7f99f1356260a"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "150.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_deleted_middle_usage_row",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 2,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000200.0,
+          "tx_id": "tx-2",
+          "prev_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "record_hash": "76945012855f9c372a0fa99ec031cb05215408372ac540f86e99d4fd55cb542f",
+          "seal_mac": "d0887d457e7285e7424712b9a68777069930016727074a33deb536c5c3f740b3"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 3,
+        "head_hash": "76945012855f9c372a0fa99ec031cb05215408372ac540f86e99d4fd55cb542f",
+        "seal_mac": "d03d1bca4847d54fcd608da6ba4e8f4c30c5e4eac49f5bac90f277039c115284"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_deleted_tail_usage_row",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 3,
+        "head_hash": "76945012855f9c372a0fa99ec031cb05215408372ac540f86e99d4fd55cb542f",
+        "seal_mac": "d03d1bca4847d54fcd608da6ba4e8f4c30c5e4eac49f5bac90f277039c115284"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_truncated_usage_table",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 3,
+        "head_hash": "76945012855f9c372a0fa99ec031cb05215408372ac540f86e99d4fd55cb542f",
+        "seal_mac": "d03d1bca4847d54fcd608da6ba4e8f4c30c5e4eac49f5bac90f277039c115284"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_reordered_usage_rows",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        },
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 2,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_edited_usage_amount",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "1.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 2,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_forged_usage_seal_wrong_key",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 2,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "12e80b4d5750195f4d15545f1430216dcaae5e6c1da2d5f072eb382cbc3277b2",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_missing_usage_head",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": null,
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_tampered_usage_head_count",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 0,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_tampered_stock_policy_cap",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 3,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 2,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 999,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
+  },
+  {
+    "name": "v05_blocked_stock_policy_mismatch_with_request",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 999,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "seq": 0,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1700000000.0,
+          "tx_id": "tx-0",
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "seal_mac": "caa0e3bdfaeebf0c64ba772c1faf30e165a50612a0120e553f767563c59f430c"
+        },
+        {
+          "seq": 1,
+          "scope": "global",
+          "principal_id": "agent-1",
+          "root_token_id": "tok-root",
+          "action": "wire_settlement",
+          "calls": 1,
+          "amount": "150.00",
+          "ts": 1700000100.0,
+          "tx_id": "tx-1",
+          "prev_hash": "3023f01969e84194c51629fbc913b383b2e34944f4ea7431e32ed7db7318edc8",
+          "record_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+          "seal_mac": "24de7ebaa59272b1b8f25b1a4475ca334e7140e88090ef28c362d74c599b38e1"
+        }
+      ],
+      "usage_head": {
+        "scope": "global",
+        "usage_count": 2,
+        "head_hash": "18b00c4ced26559a1ad713cc0322aae6dadd4a80fe3efa33205935f2ff06a412",
+        "seal_mac": "f11a4798ca2aed7c72b1082ce0201f769721973a2a45581d2c9cd73e5ae91004"
+      },
+      "usage_seal_key_hex": "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a",
+      "require_usage_chain": true,
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "100.00",
+      "stock_policy": {
+        "scope": "global",
+        "max_irreversible_calls": 3,
+        "max_irreversible_amount": "500.00",
+        "trusted_authorities": {
+          "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        },
+        "record_hash": "090f56375dfa240b70c0a5ccec2ae51f144d7c76a8fc5ab802ece193147395f2",
+        "seal_mac": "2a8608089889f31f090b5f0b662084f2e561bdb2e8bee6d24931356e97dcfe41"
+      }
+    }
   }
 ]

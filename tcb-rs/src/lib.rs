@@ -587,4 +587,89 @@ mod tests {
         assert!(v.errors.iter().any(|e| e.contains("no trusted human authorities")), "{:?}", v.errors);
         assert!(v.errors.iter().any(|e| e.contains("strict check")), "{:?}", v.errors);
     }
+
+    #[test]
+    fn stock_usage_chain_detects_truncation_deletion_reorder_and_edit() {
+        let seal_key = [0x42u8; 32];
+        let seal_key_hex = crate::crypto::hex_encode(&seal_key);
+        let genesis = "0000000000000000000000000000000000000000000000000000000000000000";
+
+        let make_row = |seq: i64, prev: &str, amt: &str, tx: &str| -> (String, String) {
+            let core_str = format!(
+                r#"{{"action":"wire","amount":"{}","calls":1,"prev_hash":"{}","principal_id":"a1","root_token_id":"t1","scope":"global","seq":{},"ts":1000.0,"tx_id":"{}"}}"#,
+                amt, prev, seq, tx
+            );
+            let mut msg = String::from("verbound:usage-record:v1:");
+            msg.push_str(&core_str);
+            let rhash = crate::crypto::sha256_hex(msg.as_bytes());
+            let mac = crate::crypto::hmac_sha256_hex(
+                &seal_key,
+                format!("verbound:usage-row:v1:global:{}:{}", seq, rhash).as_bytes(),
+            );
+            let row = format!(
+                r#"{{"action":"wire","amount":"{}","calls":1,"prev_hash":"{}","principal_id":"a1","record_hash":"{}","root_token_id":"t1","scope":"global","seal_mac":"{}","seq":{},"ts":1000.0,"tx_id":"{}"}}"#,
+                amt, prev, rhash, mac, seq, tx
+            );
+            (rhash, row)
+        };
+
+        let (h0, r0) = make_row(0, genesis, "100", "tx0");
+        let (h1, r1) = make_row(1, &h0, "100", "tx1");
+        let head_mac = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:global:2:{}", h1).as_bytes(),
+        );
+        let head = format!(
+            r#"{{"scope":"global","usage_count":2,"head_hash":"{}","seal_mac":"{}"}}"#,
+            h1, head_mac
+        );
+
+        let build_req = |rows: &str| {
+            p(&format!(
+                r#"{{"scope":"global","initial_max_calls":5,"initial_max_amount":"1000","usage_records":[{}],"usage_head":{},"usage_seal_key_hex":"{}","require_usage_chain":true,"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"50"}}"#,
+                rows, head, seal_key_hex
+            ))
+        };
+
+        // Valid chain accepted
+        assert!(crate::verifier::verify_stock_ledger(&build_req(&format!("{},{}", r0, r1))).ok());
+        // Tail deletion rejected
+        assert!(!crate::verifier::verify_stock_ledger(&build_req(&r0)).ok());
+        // Truncation rejected
+        assert!(!crate::verifier::verify_stock_ledger(&build_req("")).ok());
+        // Reorder rejected
+        assert!(!crate::verifier::verify_stock_ledger(&build_req(&format!("{},{}", r1, r0))).ok());
+        // In-place edit rejected
+        let r0_edited = r0.replace(r#""amount":"100""#, r#""amount":"1""#);
+        assert!(!crate::verifier::verify_stock_ledger(&build_req(&format!("{},{}", r0_edited, r1))).ok());
+    }
+
+    #[test]
+    fn stock_policy_seal_rejects_tamper_and_wrong_key() {
+        let seal_key = [0x55u8; 32];
+        let wrong_key = [0x99u8; 32];
+        let genesis = "0000000000000000000000000000000000000000000000000000000000000000";
+        let pol_core = r#"{"max_irreversible_amount":"500","max_irreversible_calls":2,"scope":"global","trusted_authorities":{}}"#;
+        let pol_hash = crate::crypto::sha256_hex(format!("verbound:stock-policy:v1:{}", pol_core).as_bytes());
+        let pol_mac = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:stock-policy:v1:global:{}", pol_hash).as_bytes(),
+        );
+        let head_mac = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:global:0:{}", genesis).as_bytes(),
+        );
+        let valid_req = p(&format!(
+            r#"{{"scope":"global","initial_max_calls":2,"initial_max_amount":"500","usage_records":[],"usage_head":{{"scope":"global","usage_count":0,"head_hash":"{}","seal_mac":"{}"}},"usage_seal_key_hex":"{}","require_usage_chain":true,"stock_policy":{{"scope":"global","max_irreversible_calls":2,"max_irreversible_amount":"500","trusted_authorities":{{}},"record_hash":"{}","seal_mac":"{}"}},"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"100"}}"#,
+            genesis, head_mac, crate::crypto::hex_encode(&seal_key), pol_hash, pol_mac
+        ));
+        assert!(crate::verifier::verify_stock_ledger(&valid_req).ok());
+
+        // Wrong seal key fails closed
+        let wrong_req = p(&format!(
+            r#"{{"scope":"global","initial_max_calls":2,"initial_max_amount":"500","usage_records":[],"usage_head":{{"scope":"global","usage_count":0,"head_hash":"{}","seal_mac":"{}"}},"usage_seal_key_hex":"{}","require_usage_chain":true,"stock_policy":{{"scope":"global","max_irreversible_calls":2,"max_irreversible_amount":"500","trusted_authorities":{{}},"record_hash":"{}","seal_mac":"{}"}},"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"100"}}"#,
+            genesis, head_mac, crate::crypto::hex_encode(&wrong_key), pol_hash, pol_mac
+        ));
+        assert!(!crate::verifier::verify_stock_ledger(&wrong_req).ok());
+    }
 }

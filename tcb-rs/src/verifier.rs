@@ -1341,8 +1341,65 @@ pub fn verify_stock_replenishment(
     vd
 }
 
+const USAGE_RECORD_DOMAIN: &str = "verbound:usage-record:v1:";
+const USAGE_ROW_SEAL_DOMAIN: &str = "verbound:usage-row:v1:";
+const USAGE_HEAD_SEAL_DOMAIN: &str = "verbound:usage-head:v1:";
+const STOCK_POLICY_DOMAIN: &str = "verbound:stock-policy:v1:";
+
+fn is_hex64(s: &str) -> bool {
+    s.len() == 64 && crate::crypto::hex_decode(s).is_some()
+}
+
+fn usage_record_hash(o: &BTreeMap<Vec<u16>, JsonValue>) -> String {
+    let payload = canonical_of(&without(o, &["record_hash", "seal_mac"]));
+    let mut msg = String::with_capacity(USAGE_RECORD_DOMAIN.len() + payload.len());
+    msg.push_str(USAGE_RECORD_DOMAIN);
+    msg.push_str(&payload);
+    sha256_hex(msg.as_bytes())
+}
+
+fn usage_row_seal(seal_key: &[u8], scope: &str, seq: i64, record_hash: &str) -> String {
+    let msg = format!("{}{}:{}:{}", USAGE_ROW_SEAL_DOMAIN, scope, seq, record_hash);
+    hmac_sha256_hex(seal_key, msg.as_bytes())
+}
+
+fn usage_head_seal(seal_key: &[u8], scope: &str, usage_count: i64, head_hash: &str) -> String {
+    let msg = format!("{}{}:{}:{}", USAGE_HEAD_SEAL_DOMAIN, scope, usage_count, head_hash);
+    hmac_sha256_hex(seal_key, msg.as_bytes())
+}
+
+fn stock_policy_hash(o: &BTreeMap<Vec<u16>, JsonValue>) -> String {
+    let mut core: BTreeMap<Vec<u16>, JsonValue> = BTreeMap::new();
+    for k in [
+        "scope",
+        "max_irreversible_calls",
+        "max_irreversible_amount",
+        "trusted_authorities",
+    ] {
+        let ku = u16_from_str(k);
+        if let Some(v) = o.get(&ku) {
+            core.insert(ku, v.clone());
+        }
+    }
+    let payload = canonical_of(&core);
+    let mut msg = String::with_capacity(STOCK_POLICY_DOMAIN.len() + payload.len());
+    msg.push_str(STOCK_POLICY_DOMAIN);
+    msg.push_str(&payload);
+    sha256_hex(msg.as_bytes())
+}
+
+fn stock_policy_seal(seal_key: &[u8], scope: &str, record_hash: &str) -> String {
+    let msg = format!("{}{}:{}", STOCK_POLICY_DOMAIN, scope, record_hash);
+    hmac_sha256_hex(seal_key, msg.as_bytes())
+}
+
 /// Verify a durable irreversible-action stock ledger payload (JSON object):
 /// - verifies the hash-chained Ed25519-signed human-authority replenishment chain
+/// - when `require_usage_chain` is true (or `usage_head`, `usage_seal_key_hex`, or chained
+///   usage fields are present), verifies the SHA-256 hash chain and HMAC-SHA256 row seals on
+///   `usage_records` against the HMAC-sealed `usage_head` row count and head hash
+/// - when `stock_policy` is provided, verifies its SHA-256 hash, HMAC-SHA256 seal, and
+///   consistency with the top-level policy and `trusted_authorities`
 /// - sums ALL historical usage_records with no sliding-window cutoff
 /// - enforces effective stock caps against consumed + proposed action
 pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
@@ -1468,6 +1525,190 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
         }
     };
 
+    let require_usage_chain = match get(o, "require_usage_chain") {
+        None | Some(JsonValue::Null) => false,
+        Some(JsonValue::Bool(b)) => *b,
+        Some(_) => {
+            vd.push("require_usage_chain must be a boolean");
+            true
+        }
+    };
+
+    let usage_head_val = match get(o, "usage_head") {
+        None | Some(JsonValue::Null) => None,
+        Some(v) => Some(v),
+    };
+    let seal_key_val = match get(o, "usage_seal_key_hex") {
+        None | Some(JsonValue::Null) => None,
+        Some(v) => Some(v),
+    };
+    let stock_policy_val = match get(o, "stock_policy") {
+        None | Some(JsonValue::Null) => None,
+        Some(v) => Some(v),
+    };
+
+    let has_chained_usage_fields = usage_records.iter().any(|u| {
+        if let Some(uo) = u.as_object() {
+            get(uo, "record_hash").is_some()
+                || get(uo, "seal_mac").is_some()
+                || get(uo, "prev_hash").is_some()
+                || get(uo, "seq").is_some()
+        } else {
+            false
+        }
+    });
+
+    let verify_chain = require_usage_chain
+        || usage_head_val.is_some()
+        || seal_key_val.is_some()
+        || has_chained_usage_fields;
+
+    let mut seal_key: Option<Vec<u8>> = None;
+    if verify_chain || stock_policy_val.is_some() {
+        match seal_key_val.and_then(|v| v.as_str()) {
+            None => vd.push("usage_seal_key_hex is required when verifying sealed stock state"),
+            Some(hex_s) if hex_s.is_empty() => {
+                vd.push("usage_seal_key_hex is required when verifying sealed stock state");
+            }
+            Some(hex_s) => match crate::crypto::hex_decode(&hex_s) {
+                Some(b) if b.len() >= 16 => seal_key = Some(b),
+                Some(_) => vd.push("usage_seal_key_hex must decode to at least 16 bytes"),
+                None => vd.push("usage_seal_key_hex is not valid hex"),
+            },
+        }
+    }
+
+    // Optional persisted stock_policy verification and consistency cross-check.
+    if let Some(pv) = stock_policy_val {
+        match pv.as_object() {
+            None => vd.push("stock_policy must be an object"),
+            Some(po) => {
+                let mut pol_ok = true;
+                let p_scope = match get_str(po, "scope") {
+                    Some(s) if !s.is_empty() => {
+                        if !scope.is_empty() && s != scope {
+                            vd.push("stock_policy scope mismatch");
+                            pol_ok = false;
+                        }
+                        s
+                    }
+                    _ => {
+                        vd.push("stock_policy scope must be a non-empty string");
+                        pol_ok = false;
+                        String::new()
+                    }
+                };
+                let p_calls: Option<i64> = match get(po, "max_irreversible_calls") {
+                    None | Some(JsonValue::Null) => None,
+                    Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+                        Ok(v) if v >= 0 => Some(v),
+                        _ => {
+                            vd.push("stock_policy max_irreversible_calls must be a non-negative integer or null");
+                            pol_ok = false;
+                            None
+                        }
+                    },
+                    Some(_) => {
+                        vd.push("stock_policy max_irreversible_calls must be a non-negative integer or null");
+                        pol_ok = false;
+                        None
+                    }
+                };
+                let p_amt: Option<crate::json::Decimal> = match get(po, "max_irreversible_amount") {
+                    None | Some(JsonValue::Null) => None,
+                    Some(v) => match parse_nonneg_decimal_val(v, "stock_policy max_irreversible_amount") {
+                        Ok(d) => Some(d),
+                        Err(e) => {
+                            vd.push(e);
+                            pol_ok = false;
+                            None
+                        }
+                    },
+                };
+                if p_calls.is_none() && p_amt.is_none() {
+                    vd.push("stock_policy must set at least one of max_irreversible_calls or max_irreversible_amount");
+                    pol_ok = false;
+                }
+                let mut p_auths: BTreeMap<String, String> = BTreeMap::new();
+                match get(po, "trusted_authorities") {
+                    Some(JsonValue::Object(map)) => {
+                        for (k, v) in map {
+                            let ks = String::from_utf16_lossy(k);
+                            if ks.is_empty() {
+                                vd.push("stock_policy trusted_authorities contains empty authority_id");
+                                pol_ok = false;
+                                continue;
+                            }
+                            match v.as_str() {
+                                Some(vs) if is_hex64(&vs) => {
+                                    p_auths.insert(ks, vs.to_ascii_lowercase());
+                                }
+                                _ => {
+                                    vd.push(format!(
+                                        "stock_policy trusted_authorities[{:?}] must be a 64-char hex pubkey",
+                                        ks
+                                    ));
+                                    pol_ok = false;
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        vd.push("stock_policy trusted_authorities must be an object");
+                        pol_ok = false;
+                    }
+                }
+                let p_hash = match get_str(po, "record_hash") {
+                    Some(h) if is_hex64(&h) => h,
+                    _ => {
+                        vd.push("stock_policy record_hash must be a 64-char hex digest");
+                        pol_ok = false;
+                        String::new()
+                    }
+                };
+                let p_mac = match get_str(po, "seal_mac") {
+                    Some(m) if is_hex64(&m) => m,
+                    _ => {
+                        vd.push("stock_policy seal_mac must be a 64-char hex digest");
+                        pol_ok = false;
+                        String::new()
+                    }
+                };
+                if pol_ok {
+                    if let Some(sk) = &seal_key {
+                        let exp_hash = stock_policy_hash(po);
+                        if !mac_eq(&p_hash.to_ascii_lowercase(), &exp_hash) {
+                            vd.push("stock_policy record_hash mismatch (tampered persisted stock policy)");
+                            pol_ok = false;
+                        }
+                        let exp_mac = stock_policy_seal(sk, &p_scope, &p_hash);
+                        if !mac_eq(&p_mac.to_ascii_lowercase(), &exp_mac) {
+                            vd.push("stock_policy seal_mac mismatch (tampered policy or wrong seal key)");
+                            pol_ok = false;
+                        }
+                    }
+                }
+                if pol_ok {
+                    if p_calls != initial_max_calls {
+                        vd.push("stock_policy max_irreversible_calls does not match initial_max_calls");
+                    }
+                    match (&p_amt, &initial_max_amount) {
+                        (None, None) => {}
+                        (Some(a), Some(b)) if a.cmp_value(b) == std::cmp::Ordering::Equal => {}
+                        _ => vd.push("stock_policy max_irreversible_amount does not match initial_max_amount"),
+                    }
+                    let req_auths: BTreeMap<String, String> = trusted_authorities
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.to_ascii_lowercase()))
+                        .collect();
+                    if p_auths != req_auths {
+                        vd.push("stock_policy trusted_authorities does not match trusted_authorities");
+                    }
+                }
+            }
+        }
+    }
+
     let mut total_repl_calls: i64 = 0;
     let mut total_repl_amount = crate::json::Decimal::zero();
     let mut prev_hash = GENESIS_HASH.to_string();
@@ -1514,9 +1755,61 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
         }
     }
 
-    // Sum ALL historical usage records (no sliding-window cutoff).
+    // Verify sealed usage_head when usage chain verification is active.
+    let mut head_count: Option<i64> = None;
+    let mut head_hash: Option<String> = None;
+    if verify_chain {
+        match usage_head_val.and_then(|v| v.as_object()) {
+            None => vd.push("usage_head is required when verifying sealed usage chain (fail closed)"),
+            Some(ho) => {
+                let uh_scope = match get_str(ho, "scope") {
+                    Some(s) if !s.is_empty() => {
+                        if !scope.is_empty() && s != scope {
+                            vd.push("usage_head scope mismatch");
+                        }
+                        Some(s)
+                    }
+                    _ => {
+                        vd.push("usage_head scope must be a non-empty string");
+                        None
+                    }
+                };
+                match int_field(ho, "usage_count") {
+                    Ok(c) if c >= 0 => head_count = Some(c),
+                    _ => vd.push("usage_head usage_count must be a non-negative integer"),
+                }
+                match get_str(ho, "head_hash") {
+                    Some(h) if is_hex64(&h) => {
+                        if head_count == Some(0) && h != GENESIS_HASH {
+                            vd.push("usage_head head_hash must equal GENESIS_HASH when usage_count is 0");
+                        }
+                        head_hash = Some(h);
+                    }
+                    _ => vd.push("usage_head head_hash must be a 64-char hex digest"),
+                }
+                match get_str(ho, "seal_mac") {
+                    Some(m) if is_hex64(&m) => {
+                        if let (Some(sk), Some(sc), Some(hc), Some(hh)) =
+                            (&seal_key, &uh_scope, head_count, &head_hash)
+                        {
+                            let exp_mac = usage_head_seal(sk, sc, hc, hh);
+                            if !mac_eq(&m.to_ascii_lowercase(), &exp_mac) {
+                                vd.push("usage_head seal_mac mismatch (tampered usage head or wrong seal key)");
+                            }
+                        }
+                    }
+                    _ => vd.push("usage_head seal_mac must be a 64-char hex digest"),
+                }
+            }
+        }
+    }
+
+    // Sum ALL historical usage records (no sliding-window cutoff) and verify chain if active.
     let mut consumed_calls: i64 = 0;
     let mut consumed_amount = crate::json::Decimal::zero();
+    let mut usage_prev_hash = GENESIS_HASH.to_string();
+    let mut chained_count: i64 = 0;
+
     for (idx, u) in usage_records.iter().enumerate() {
         let uo = match u.as_object() {
             Some(uo) => uo,
@@ -1525,32 +1818,155 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                 continue;
             }
         };
-        if let Some(us) = get_str(uo, "scope") {
-            if !scope.is_empty() && us != scope {
-                continue;
+
+        if verify_chain {
+            chained_count += 1;
+            let u_scope = match get_str(uo, "scope") {
+                Some(s) if !s.is_empty() => {
+                    if !scope.is_empty() && s != scope {
+                        vd.push(format!("usage {}: scope mismatch", idx));
+                    }
+                    Some(s)
+                }
+                _ => {
+                    vd.push(format!("usage {}: scope must be a non-empty string", idx));
+                    None
+                }
+            };
+
+            let u_seq = match int_field(uo, "seq") {
+                Ok(s) => {
+                    if s != idx as i64 {
+                        vd.push(format!(
+                            "usage {}: seq mismatch: got {}, expected {} (deleted or reordered row)",
+                            idx, s, idx
+                        ));
+                    }
+                    Some(s)
+                }
+                Err(e) => {
+                    vd.push(format!("usage {}: {}", idx, e));
+                    None
+                }
+            };
+
+            match get_str(uo, "prev_hash") {
+                Some(ph) if is_hex64(&ph) => {
+                    if ph != usage_prev_hash {
+                        vd.push(format!("usage {}: prev_hash mismatch (broken usage chain)", idx));
+                    }
+                }
+                _ => vd.push(format!("usage {}: prev_hash must be a 64-char hex digest", idx)),
             }
-        }
-        match get(uo, "calls") {
-            None | Some(JsonValue::Null) => match consumed_calls.checked_add(1) {
-                Some(s) => consumed_calls = s,
-                None => vd.push("consumed calls overflow"),
-            },
-            Some(JsonValue::Int(n)) => match n.parse::<i64>() {
-                Ok(c) if c >= 0 => match consumed_calls.checked_add(c) {
+
+            for req_str in ["principal_id", "root_token_id", "action", "tx_id"] {
+                if get_str(uo, req_str).is_none() {
+                    vd.push(format!("usage {}: {} must be a string", idx, req_str));
+                }
+            }
+
+            match get(uo, "ts") {
+                Some(JsonValue::Int(_)) => {}
+                Some(JsonValue::Float(f)) if f.is_finite() => {}
+                _ => vd.push(format!("usage {}: ts must be a finite number", idx)),
+            }
+
+            match get(uo, "calls") {
+                Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+                    Ok(c) if c >= 0 => match consumed_calls.checked_add(c) {
+                        Some(s) => consumed_calls = s,
+                        None => vd.push("consumed calls overflow"),
+                    },
+                    _ => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
+                },
+                _ => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
+            }
+
+            match get(uo, "amount") {
+                None | Some(JsonValue::Null) => vd.push(format!("usage {}: amount is required", idx)),
+                Some(av) => match parse_nonneg_decimal_val(av, &format!("usage {} amount", idx)) {
+                    Ok(ad) => match consumed_amount.checked_add_nonneg(&ad) {
+                        Some(s) => consumed_amount = s,
+                        None => vd.push("consumed amount arithmetic overflow"),
+                    },
+                    Err(e) => vd.push(e),
+                },
+            }
+
+            let u_hash = match get_str(uo, "record_hash") {
+                Some(h) if is_hex64(&h) => {
+                    let exp_h = usage_record_hash(uo);
+                    if !mac_eq(&h.to_ascii_lowercase(), &exp_h) {
+                        vd.push(format!("usage {}: record_hash mismatch (tampered usage row)", idx));
+                    }
+                    usage_prev_hash = h.clone();
+                    Some(h)
+                }
+                _ => {
+                    vd.push(format!("usage {}: record_hash must be a 64-char hex digest", idx));
+                    usage_prev_hash = String::new();
+                    None
+                }
+            };
+
+            match get_str(uo, "seal_mac") {
+                Some(m) if is_hex64(&m) => {
+                    if let (Some(sk), Some(sc), Some(sq), Some(rh)) =
+                        (&seal_key, &u_scope, u_seq, &u_hash)
+                    {
+                        let exp_m = usage_row_seal(sk, sc, sq, rh);
+                        if !mac_eq(&m.to_ascii_lowercase(), &exp_m) {
+                            vd.push(format!(
+                                "usage {}: seal_mac mismatch (forged usage row or wrong seal key)",
+                                idx
+                            ));
+                        }
+                    }
+                }
+                _ => vd.push(format!("usage {}: seal_mac must be a 64-char hex digest", idx)),
+            }
+        } else {
+            if let Some(us) = get_str(uo, "scope") {
+                if !scope.is_empty() && us != scope {
+                    continue;
+                }
+            }
+            match get(uo, "calls") {
+                None | Some(JsonValue::Null) => match consumed_calls.checked_add(1) {
                     Some(s) => consumed_calls = s,
                     None => vd.push("consumed calls overflow"),
                 },
-                _ => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
-            },
-            Some(_) => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
-        }
-        if let Some(av) = get(uo, "amount") {
-            match parse_nonneg_decimal_val(av, &format!("usage {} amount", idx)) {
-                Ok(ad) => match consumed_amount.checked_add_nonneg(&ad) {
-                    Some(s) => consumed_amount = s,
-                    None => vd.push("consumed amount arithmetic overflow"),
+                Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+                    Ok(c) if c >= 0 => match consumed_calls.checked_add(c) {
+                        Some(s) => consumed_calls = s,
+                        None => vd.push("consumed calls overflow"),
+                    },
+                    _ => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
                 },
-                Err(e) => vd.push(e),
+                Some(_) => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
+            }
+            if let Some(av) = get(uo, "amount") {
+                match parse_nonneg_decimal_val(av, &format!("usage {} amount", idx)) {
+                    Ok(ad) => match consumed_amount.checked_add_nonneg(&ad) {
+                        Some(s) => consumed_amount = s,
+                        None => vd.push("consumed amount arithmetic overflow"),
+                    },
+                    Err(e) => vd.push(e),
+                }
+            }
+        }
+    }
+
+    if verify_chain {
+        if let (Some(hc), Some(hh)) = (head_count, &head_hash) {
+            if chained_count != hc {
+                vd.push(format!(
+                    "usage_head count mismatch: ledger has {} rows, sealed head expects {} (deleted or truncated usage rows)",
+                    chained_count, hc
+                ));
+            }
+            if !mac_eq(&usage_prev_hash.to_ascii_lowercase(), &hh.to_ascii_lowercase()) {
+                vd.push("usage_head head_hash mismatch: tail usage record does not match sealed head (deleted, truncated, or replaced usage rows)");
             }
         }
     }

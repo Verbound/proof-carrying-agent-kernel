@@ -1186,10 +1186,14 @@ class BudgetLedger:
         conn: sqlite3.Connection | None = None,
         lock: threading.RLock | None = None,
         clock_fn: Callable[[], float] | None = None,
+        stock_seal_key: bytes | None = None,
     ) -> None:
         self._owns_conn = conn is None
         self._lock = lock if lock is not None else threading.RLock()
         self._clock = clock_fn if clock_fn is not None else time.time
+        self._stock_seal_key = (
+            bytes(stock_seal_key) if stock_seal_key is not None else secrets.token_bytes(32)
+        )
         if conn is not None:
             self._conn = conn
             self._finalizer = None
@@ -1220,18 +1224,45 @@ class BudgetLedger:
                 """
                 CREATE TABLE IF NOT EXISTS irreversible_usage (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    seq INTEGER NOT NULL,
                     scope TEXT NOT NULL,
                     principal_id TEXT NOT NULL,
                     root_token_id TEXT NOT NULL,
                     action TEXT NOT NULL,
+                    calls INTEGER NOT NULL DEFAULT 1,
                     amount TEXT NOT NULL,
                     ts REAL NOT NULL,
-                    tx_id TEXT NOT NULL
+                    tx_id TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL,
+                    record_hash TEXT NOT NULL,
+                    seal_mac TEXT NOT NULL
                 )
                 """
             )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_irrev_usage_scope ON irreversible_usage(scope, id)"
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS irreversible_usage_heads (
+                    scope TEXT PRIMARY KEY,
+                    usage_count INTEGER NOT NULL,
+                    head_hash TEXT NOT NULL,
+                    seal_mac TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS stock_policy_state (
+                    scope TEXT PRIMARY KEY,
+                    max_irreversible_calls INTEGER,
+                    max_irreversible_amount TEXT,
+                    trusted_authorities_json TEXT NOT NULL,
+                    record_hash TEXT NOT NULL,
+                    seal_mac TEXT NOT NULL
+                )
+                """
             )
             self._conn.execute(
                 """
@@ -1254,6 +1285,13 @@ class BudgetLedger:
                 )
                 """
             )
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(irreversible_usage)").fetchall()
+            }
+            self._legacy_unsealed_usage_schema = not (
+                {"seq", "calls", "prev_hash", "record_hash", "seal_mac"} <= cols
+            )
             self._conn.commit()
         self._principal_budgets: dict[str, BudgetPolicy] = {}
         self._lineage_budgets: dict[str, BudgetPolicy] = {}
@@ -1261,6 +1299,35 @@ class BudgetLedger:
         self._default_lineage_budget: BudgetPolicy | None = None
         self._stock_policies: dict[str, Any] = {}
         self._stock_authorities: dict[str, str] = {}
+        self._hydrate_persisted_stock_policies()
+
+    def _hydrate_persisted_stock_policies(self) -> None:
+        """Load verified persisted stock policies and pinned authorities on startup."""
+        from .stock_budget import IrreversibleStockPolicy, verify_stock_policy_record
+
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT scope, max_irreversible_calls, max_irreversible_amount,
+                       trusted_authorities_json, record_hash, seal_mac
+                FROM stock_policy_state
+                """
+            ).fetchall()
+            for r in rows:
+                pol_row = self._row_to_stock_policy_dict(r)
+                ok, _ = verify_stock_policy_record(
+                    pol_row,
+                    seal_key=self._stock_seal_key,
+                    expected_scope=str(r[0]),
+                )
+                if ok:
+                    self._stock_policies[pol_row["scope"]] = IrreversibleStockPolicy(
+                        max_irreversible_calls=pol_row["max_irreversible_calls"],
+                        max_irreversible_amount=pol_row["max_irreversible_amount"],
+                        scope=pol_row["scope"],
+                    )
+                    for aid, pk in pol_row["trusted_authorities"].items():
+                        self._stock_authorities[aid] = pk
 
     def close(self) -> None:
         with self._lock:
@@ -1370,9 +1437,191 @@ class BudgetLedger:
             )
             self._conn.commit()
 
-    # -- Durable irreversible-action stock cap (does not reset on window rollover) --
+    # -- Durable irreversible-action stock cap (hash-chained, HMAC-sealed, fail-closed on restart) --
+
+    @staticmethod
+    def _row_to_stock_policy_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+        try:
+            auths = json.loads(row[3])
+        except Exception:
+            auths = "__corrupt__"
+        return {
+            "scope": row[0],
+            "max_irreversible_calls": row[1],
+            "max_irreversible_amount": row[2],
+            "trusted_authorities": auths,
+            "record_hash": row[4],
+            "seal_mac": row[5],
+        }
+
+    def _load_stock_policy_row(self, scope: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT scope, max_irreversible_calls, max_irreversible_amount,
+                   trusted_authorities_json, record_hash, seal_mac
+            FROM stock_policy_state
+            WHERE scope = ?
+            """,
+            (scope,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._row_to_stock_policy_dict(row)
+
+    def _load_usage_head(self, scope: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT scope, usage_count, head_hash, seal_mac
+            FROM irreversible_usage_heads
+            WHERE scope = ?
+            """,
+            (scope,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "scope": row[0],
+            "usage_count": row[1],
+            "head_hash": row[2],
+            "seal_mac": row[3],
+        }
+
+    def _has_persisted_stock_state(self, scope: str) -> bool:
+        if self._conn.execute(
+            "SELECT 1 FROM stock_policy_state WHERE scope = ? LIMIT 1", (scope,)
+        ).fetchone() is not None:
+            return True
+        if self._conn.execute(
+            "SELECT 1 FROM irreversible_usage WHERE scope = ? LIMIT 1", (scope,)
+        ).fetchone() is not None:
+            return True
+        if self._conn.execute(
+            "SELECT 1 FROM irreversible_usage_heads WHERE scope = ? LIMIT 1", (scope,)
+        ).fetchone() is not None:
+            return True
+        if self._conn.execute(
+            "SELECT 1 FROM stock_replenishments WHERE scope = ? LIMIT 1", (scope,)
+        ).fetchone() is not None:
+            return True
+        return False
+
+    def has_stock_state(self, scope: str = "global") -> bool:
+        """Return True if a stock policy or any persisted stock state exists for scope."""
+        with self._lock:
+            return (scope in self._stock_policies) or self._has_persisted_stock_state(scope)
+
+    def _persist_stock_policy_locked(
+        self,
+        policy: Any,
+        trusted_authorities: Mapping[str, str],
+    ) -> dict[str, Any]:
+        from .stock_budget import seal_stock_policy
+
+        sealed = seal_stock_policy(
+            seal_key=self._stock_seal_key,
+            policy=policy,
+            trusted_authorities=trusted_authorities,
+        )
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO stock_policy_state (
+                scope, max_irreversible_calls, max_irreversible_amount,
+                trusted_authorities_json, record_hash, seal_mac
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                sealed["scope"],
+                sealed["max_irreversible_calls"],
+                sealed["max_irreversible_amount"],
+                canonical_json(sealed["trusted_authorities"]),
+                sealed["record_hash"],
+                sealed["seal_mac"],
+            ),
+        )
+        return sealed
+
+    def _verify_usage_chain_locked(self, scope: str) -> tuple[bool, list[str], list[dict[str, Any]], dict[str, Any] | None]:
+        from .stock_budget import (
+            compute_usage_head_seal,
+            compute_usage_record_hash,
+            compute_usage_row_seal,
+        )
+
+        if self._legacy_unsealed_usage_schema:
+            has_rows = (
+                self._conn.execute(
+                    "SELECT 1 FROM irreversible_usage WHERE scope = ? LIMIT 1", (scope,)
+                ).fetchone()
+                is not None
+            )
+            if has_rows:
+                return False, ["legacy unsealed irreversible_usage rows detected (fail closed)"], [], None
+            return True, [], [], None
+
+        usage = self._load_usage_records(scope)
+        head = self._load_usage_head(scope)
+        errors: list[str] = []
+
+        if head is None:
+            if usage:
+                return (
+                    False,
+                    ["irreversible_usage rows exist without a sealed usage head (fail closed)"],
+                    usage,
+                    None,
+                )
+            return True, [], usage, None
+
+        uh_count = head["usage_count"]
+        uh_hash = head["head_hash"]
+        uh_mac = head["seal_mac"]
+        if isinstance(uh_count, bool) or not isinstance(uh_count, int) or uh_count < 0:
+            errors.append("usage_head usage_count is invalid")
+        elif uh_count == 0 and uh_hash != GENESIS_HASH:
+            errors.append("usage_head head_hash must equal GENESIS_HASH when usage_count is 0")
+
+        if isinstance(uh_count, int) and not isinstance(uh_count, bool) and isinstance(uh_hash, str) and isinstance(uh_mac, str):
+            expected_head_mac = compute_usage_head_seal(
+                self._stock_seal_key, scope, uh_count, uh_hash
+            )
+            if not hmac.compare_digest(uh_mac.lower(), expected_head_mac.lower()):
+                errors.append("usage_head seal_mac mismatch (tampered usage head or wrong seal key)")
+        else:
+            errors.append("usage_head fields invalid")
+
+        prev_hash = GENESIS_HASH
+        for idx, u in enumerate(usage):
+            if u["seq"] != idx:
+                errors.append(f"usage {idx}: seq mismatch: got {u['seq']}, expected {idx}")
+            if u["prev_hash"] != prev_hash:
+                errors.append(f"usage {idx}: prev_hash mismatch (broken usage chain)")
+            expected_hash = compute_usage_record_hash(u)
+            if not isinstance(u["record_hash"], str) or not hmac.compare_digest(
+                u["record_hash"].lower(), expected_hash.lower()
+            ):
+                errors.append(f"usage {idx}: record_hash mismatch (tampered usage row)")
+            expected_mac = compute_usage_row_seal(
+                self._stock_seal_key, scope, u["seq"], str(u["record_hash"])
+            )
+            if not isinstance(u["seal_mac"], str) or not hmac.compare_digest(
+                u["seal_mac"].lower(), expected_mac.lower()
+            ):
+                errors.append(f"usage {idx}: seal_mac mismatch (forged usage row or wrong seal key)")
+            prev_hash = str(u["record_hash"])
+
+        if isinstance(uh_count, int) and not isinstance(uh_count, bool) and len(usage) != uh_count:
+            errors.append(
+                f"usage_head count mismatch: ledger has {len(usage)} rows, sealed head expects {uh_count}"
+            )
+        if isinstance(uh_hash, str) and not hmac.compare_digest(prev_hash.lower(), uh_hash.lower()):
+            errors.append("usage_head head_hash mismatch: tail usage record does not match sealed head")
+
+        return (not errors), errors, usage, head
 
     def register_stock_authority(self, authority_id: str, pubkey_hex: str) -> None:
+        from .stock_budget import IrreversibleStockPolicy, verify_stock_policy_record
+
         if not authority_id or not isinstance(authority_id, str):
             raise ValueError("authority_id must be a non-empty string")
         raw = bytes.fromhex(pubkey_hex)
@@ -1380,6 +1629,35 @@ class BudgetLedger:
             raise ValueError("authority pubkey_hex must decode to 32 bytes")
         with self._lock:
             self._stock_authorities[authority_id] = raw.hex()
+            rows = self._conn.execute(
+                """
+                SELECT scope, max_irreversible_calls, max_irreversible_amount,
+                       trusted_authorities_json, record_hash, seal_mac
+                FROM stock_policy_state
+                """
+            ).fetchall()
+            for r in rows:
+                pol_row = self._row_to_stock_policy_dict(r)
+                ok, errs = verify_stock_policy_record(
+                    pol_row,
+                    seal_key=self._stock_seal_key,
+                    expected_scope=str(r[0]),
+                )
+                if not ok:
+                    raise InvariantViolation(
+                        "stock_budget",
+                        f"persisted stock_policy_state invalid for scope {r[0]!r}: {'; '.join(errs)}",
+                    )
+                merged_auths = dict(pol_row["trusted_authorities"])
+                merged_auths[authority_id] = raw.hex()
+                pol = IrreversibleStockPolicy(
+                    max_irreversible_calls=pol_row["max_irreversible_calls"],
+                    max_irreversible_amount=pol_row["max_irreversible_amount"],
+                    scope=pol_row["scope"],
+                )
+                self._persist_stock_policy_locked(pol, merged_auths)
+            if rows:
+                self._conn.commit()
 
     def set_irreversible_stock(
         self,
@@ -1387,16 +1665,73 @@ class BudgetLedger:
         *,
         trusted_authorities: Mapping[str, str] | None = None,
     ) -> None:
+        from .stock_budget import seal_usage_head, verify_stock_policy_record
+
         with self._lock:
-            self._stock_policies[policy.scope] = policy
+            scope = policy.scope
+            # Fail closed if an existing persisted policy or usage chain is tampered.
+            existing_pol = self._load_stock_policy_row(scope)
+            merged_auths = dict(self._stock_authorities)
+            if existing_pol is not None:
+                ok_pol, pol_errs = verify_stock_policy_record(
+                    existing_pol,
+                    seal_key=self._stock_seal_key,
+                    expected_scope=scope,
+                )
+                if not ok_pol:
+                    raise InvariantViolation(
+                        "stock_budget",
+                        f"persisted stock_policy_state invalid for scope {scope!r}: {'; '.join(pol_errs)}",
+                    )
+                for aid, pk in existing_pol["trusted_authorities"].items():
+                    merged_auths.setdefault(aid, pk)
+
+            ok_u, u_errs, usage, head = self._verify_usage_chain_locked(scope)
+            if not ok_u:
+                raise InvariantViolation(
+                    "stock_budget",
+                    f"persisted irreversible_usage chain invalid for scope {scope!r}: {'; '.join(u_errs)}",
+                )
+
             if trusted_authorities is not None:
                 for aid, pk in trusted_authorities.items():
-                    self.register_stock_authority(aid, pk)
+                    if not aid or not isinstance(aid, str):
+                        raise ValueError("authority_id must be a non-empty string")
+                    raw = bytes.fromhex(pk)
+                    if len(raw) != 32:
+                        raise ValueError("authority pubkey_hex must decode to 32 bytes")
+                    merged_auths[aid] = raw.hex()
+
+            self._stock_authorities.update(merged_auths)
+            self._stock_policies[scope] = policy
+            self._persist_stock_policy_locked(policy, merged_auths)
+
+            if head is None:
+                genesis_head = seal_usage_head(
+                    seal_key=self._stock_seal_key,
+                    scope=scope,
+                    usage_count=0,
+                    head_hash=GENESIS_HASH,
+                )
+                self._conn.execute(
+                    """
+                    INSERT INTO irreversible_usage_heads (scope, usage_count, head_hash, seal_mac)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        genesis_head["scope"],
+                        genesis_head["usage_count"],
+                        genesis_head["head_hash"],
+                        genesis_head["seal_mac"],
+                    ),
+                )
+            self._conn.commit()
 
     def _load_usage_records(self, scope: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             """
-            SELECT scope, principal_id, root_token_id, action, amount, ts, tx_id
+            SELECT seq, scope, principal_id, root_token_id, action, calls,
+                   amount, ts, tx_id, prev_hash, record_hash, seal_mac
             FROM irreversible_usage
             WHERE scope = ?
             ORDER BY id ASC
@@ -1405,14 +1740,18 @@ class BudgetLedger:
         ).fetchall()
         return [
             {
-                "scope": r[0],
-                "principal_id": r[1],
-                "root_token_id": r[2],
-                "action": r[3],
-                "calls": 1,
-                "amount": r[4],
-                "ts": r[5],
-                "tx_id": r[6],
+                "seq": r[0],
+                "scope": r[1],
+                "principal_id": r[2],
+                "root_token_id": r[3],
+                "action": r[4],
+                "calls": r[5],
+                "amount": r[6],
+                "ts": r[7],
+                "tx_id": r[8],
+                "prev_hash": r[9],
+                "record_hash": r[10],
+                "seal_mac": r[11],
             }
             for r in rows
         ]
@@ -1500,12 +1839,45 @@ class BudgetLedger:
         """Verify and durably persist a signed human-authority stock replenishment."""
         from .stock_budget import (
             StockReplenishment,
+            verify_stock_policy_record,
             verify_stock_replenishment,
         )
 
         with self._lock:
             d = record.to_dict() if isinstance(record, StockReplenishment) else dict(record)
             scope = str(d.get("scope", "global"))
+
+            # Fail closed if persisted policy/authorities or usage chain is missing or tampered.
+            pol_row = self._load_stock_policy_row(scope)
+            if pol_row is None:
+                raise InvariantViolation(
+                    "stock_budget",
+                    f"sealed stock_policy_state missing for scope {scope!r} (fail closed)",
+                )
+            ok_pol, pol_errs = verify_stock_policy_record(
+                pol_row,
+                seal_key=self._stock_seal_key,
+                expected_scope=scope,
+            )
+            if not ok_pol:
+                raise InvariantViolation(
+                    "stock_budget",
+                    f"persisted stock_policy_state invalid for scope {scope!r}: {'; '.join(pol_errs)}",
+                )
+            active_auths = dict(pol_row["trusted_authorities"])
+
+            ok_u, u_errs, _, head = self._verify_usage_chain_locked(scope)
+            if not ok_u:
+                raise InvariantViolation(
+                    "stock_budget",
+                    f"persisted irreversible_usage chain invalid for scope {scope!r}: {'; '.join(u_errs)}",
+                )
+            if head is None:
+                raise InvariantViolation(
+                    "stock_budget",
+                    f"sealed usage_head missing for scope {scope!r} (fail closed)",
+                )
+
             existing = self._load_replenishment_dicts(scope)
 
             # Fail closed if existing persisted chain was tampered with.
@@ -1514,7 +1886,7 @@ class BudgetLedger:
             for idx, ex in enumerate(existing):
                 ok_ex, errs_ex = verify_stock_replenishment(
                     ex,
-                    trusted_authorities=self._stock_authorities,
+                    trusted_authorities=active_auths,
                     expected_seq=idx,
                     expected_prev_hash=prev_hash,
                     seen_ids=seen_ids,
@@ -1541,7 +1913,7 @@ class BudgetLedger:
             t_now = int(self._clock()) if now is None else int(now)
             ok, errs = verify_stock_replenishment(
                 d,
-                trusted_authorities=self._stock_authorities,
+                trusted_authorities=active_auths,
                 expected_seq=len(existing),
                 expected_prev_hash=prev_hash,
                 seen_ids=seen_ids,
@@ -1588,25 +1960,73 @@ class BudgetLedger:
         calls: int = 1,
         scope: str = "global",
     ) -> list[str]:
-        """Check durable irreversible stock cap and verify persisted replenishment chain."""
-        from .stock_budget import verify_stock_ledger
+        """Check durable irreversible stock cap, usage chain, policy seal, and replenishment chain.
+
+        Fail-closed restart rule:
+        - If no stock policy was ever persisted/configured and no usage rows, usage head,
+          or replenishments exist for `scope`, return [] (backward-compatible for
+          deployments that do not use the stock cap).
+        - If any stock policy, usage row, usage head, or replenishment exists for `scope`,
+          a valid HMAC-sealed `stock_policy_state` row and a valid hash-chained,
+          HMAC-sealed `irreversible_usage` ledger matching `irreversible_usage_heads`
+          are required; missing or tampered configuration, wrong seal key, or tampered
+          usage/replenishment rows reject the action (fail closed).
+        """
+        from .stock_budget import verify_stock_ledger, verify_stock_policy_record
 
         with self._lock:
-            pol = self._stock_policies.get(scope)
-            if pol is None:
-                return []
+            if self._legacy_unsealed_usage_schema:
+                has_legacy = (
+                    self._conn.execute(
+                        "SELECT 1 FROM irreversible_usage WHERE scope = ? LIMIT 1", (scope,)
+                    ).fetchone()
+                    is not None
+                )
+                if has_legacy:
+                    return ["legacy unsealed irreversible_usage rows detected (fail closed)"]
+
+            pol_row = self._load_stock_policy_row(scope)
             usage = self._load_usage_records(scope)
+            head = self._load_usage_head(scope)
             repls = self._load_replenishment_dicts(scope)
+
+            has_any = (
+                pol_row is not None
+                or bool(usage)
+                or head is not None
+                or bool(repls)
+                or scope in self._stock_policies
+            )
+            if not has_any:
+                return []
+
+            if pol_row is None:
+                return [
+                    f"persisted stock state exists for scope {scope!r} but sealed stock_policy_state is missing (fail closed)"
+                ]
+
+            ok_pol, pol_errs = verify_stock_policy_record(
+                pol_row,
+                seal_key=self._stock_seal_key,
+                expected_scope=scope,
+            )
+            if not ok_pol:
+                return pol_errs
+
             ok, errs = verify_stock_ledger(
-                initial_max_calls=pol.max_irreversible_calls,
-                initial_max_amount=pol.max_irreversible_amount,
+                initial_max_calls=pol_row["max_irreversible_calls"],
+                initial_max_amount=pol_row["max_irreversible_amount"],
                 scope=scope,
                 usage_records=usage,
                 replenishments=repls,
-                trusted_authorities=self._stock_authorities,
+                trusted_authorities=pol_row["trusted_authorities"],
                 proposed_calls=calls,
                 proposed_amount=amount,
                 check_expiry_at=None,
+                usage_head=head,
+                usage_seal_key_hex=self._stock_seal_key.hex(),
+                require_usage_chain=True,
+                stock_policy=pol_row,
             )
             return [] if ok else errs
 
@@ -1621,17 +2041,73 @@ class BudgetLedger:
         now: float | None = None,
         scope: str = "global",
     ) -> None:
+        from .stock_budget import seal_usage_head, seal_usage_record
+
         with self._lock:
+            ok_u, u_errs, usage, head = self._verify_usage_chain_locked(scope)
+            if not ok_u:
+                raise InvariantViolation(
+                    "stock_budget",
+                    f"cannot record irreversible usage: existing chain invalid ({'; '.join(u_errs)})",
+                )
             t_now = self._clock() if now is None else float(now)
-            amt_str = format(amount, "f")
+            next_seq = len(usage)
+            prev_hash = head["head_hash"] if head is not None else GENESIS_HASH
+            sealed_row = seal_usage_record(
+                seal_key=self._stock_seal_key,
+                seq=next_seq,
+                prev_hash=prev_hash,
+                scope=scope,
+                principal_id=principal_id,
+                root_token_id=root_token_id,
+                action=action,
+                calls=1,
+                amount=amount,
+                ts=t_now,
+                tx_id=tx_id,
+            )
+            new_head = seal_usage_head(
+                seal_key=self._stock_seal_key,
+                scope=scope,
+                usage_count=next_seq + 1,
+                head_hash=sealed_row["record_hash"],
+            )
             self._conn.execute(
                 """
                 INSERT INTO irreversible_usage (
-                    scope, principal_id, root_token_id, action, amount, ts, tx_id
+                    seq, scope, principal_id, root_token_id, action, calls,
+                    amount, ts, tx_id, prev_hash, record_hash, seal_mac
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (scope, principal_id, root_token_id, action, amt_str, t_now, tx_id),
+                (
+                    sealed_row["seq"],
+                    sealed_row["scope"],
+                    sealed_row["principal_id"],
+                    sealed_row["root_token_id"],
+                    sealed_row["action"],
+                    sealed_row["calls"],
+                    sealed_row["amount"],
+                    sealed_row["ts"],
+                    sealed_row["tx_id"],
+                    sealed_row["prev_hash"],
+                    sealed_row["record_hash"],
+                    sealed_row["seal_mac"],
+                ),
+            )
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO irreversible_usage_heads (
+                    scope, usage_count, head_hash, seal_mac
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    new_head["scope"],
+                    new_head["usage_count"],
+                    new_head["head_hash"],
+                    new_head["seal_mac"],
+                ),
             )
             self._conn.commit()
 
@@ -1642,26 +2118,46 @@ class BudgetLedger:
         proposed_calls: int = 0,
         proposed_amount: Decimal = Decimal("0"),
         check_expiry_at: int | None = None,
+        include_seal_key: bool = True,
     ) -> dict[str, Any]:
         """Export durable stock state in the exact JSON schema accepted by `tcb-rs`."""
         with self._lock:
+            pol_row = self._load_stock_policy_row(scope)
             pol = self._stock_policies.get(scope)
-            if pol is None:
+            if pol_row is None and pol is None:
                 raise KeyError(f"no irreversible stock policy configured for scope {scope!r}")
-            payload: dict[str, Any] = {
-                "scope": scope,
-                "initial_max_calls": pol.max_irreversible_calls,
-                "initial_max_amount": (
+            if pol_row is not None:
+                init_calls = pol_row["max_irreversible_calls"]
+                init_amt = pol_row["max_irreversible_amount"]
+                auths = (
+                    dict(pol_row["trusted_authorities"])
+                    if isinstance(pol_row["trusted_authorities"], Mapping)
+                    else dict(self._stock_authorities)
+                )
+            else:
+                init_calls = pol.max_irreversible_calls
+                init_amt = (
                     format(pol.max_irreversible_amount, "f")
                     if pol.max_irreversible_amount is not None
                     else None
-                ),
+                )
+                auths = dict(self._stock_authorities)
+            payload: dict[str, Any] = {
+                "scope": scope,
+                "initial_max_calls": init_calls,
+                "initial_max_amount": init_amt,
                 "usage_records": self._load_usage_records(scope),
+                "usage_head": self._load_usage_head(scope),
                 "replenishments": self._load_replenishment_dicts(scope),
-                "trusted_authorities": dict(self._stock_authorities),
+                "trusted_authorities": auths,
                 "proposed_calls": proposed_calls,
                 "proposed_amount": format(proposed_amount, "f"),
+                "require_usage_chain": True,
             }
+            if pol_row is not None:
+                payload["stock_policy"] = pol_row
+            if include_seal_key:
+                payload["usage_seal_key_hex"] = self._stock_seal_key.hex()
             if check_expiry_at is not None:
                 payload["check_expiry_at"] = int(check_expiry_at)
             return payload
@@ -1965,14 +2461,23 @@ class VerboundKernel(TransactionalEngine):
         policy_author: str = "root",
         budget_clock_fn: Callable[[], float] | None = None,
         lease_min_free_share: float = 0.0,
+        stock_seal_key: bytes | None = None,
     ) -> None:
+        from .stock_budget import derive_stock_seal_key
+
         self.state = state or WorldState()
         self.ledger = CausalLedger(db_path=db_path, signing_key=signing_key)
         super().__init__(self.state, self.ledger)
+        effective_stock_key = (
+            bytes(stock_seal_key)
+            if stock_seal_key is not None
+            else derive_stock_seal_key(self.ledger._signing_key)
+        )
         self.budgets = BudgetLedger(
             conn=self.ledger._conn,
             lock=self.ledger._lock,
             clock_fn=budget_clock_fn,
+            stock_seal_key=effective_stock_key,
         )
         self.policy_chain = PolicyAnchorChain(
             policy,
@@ -2309,7 +2814,7 @@ class VerboundKernel(TransactionalEngine):
             self.state.version += 1
             self.verifier.consume(proof)
             self.budgets.record(proof.agent_id, root_cap_id, proof.action, spend_amount, tx_id)
-            if spec.effect_class == EffectClass.IRREVERSIBLE:
+            if spec.effect_class == EffectClass.IRREVERSIBLE and self.budgets.has_stock_state():
                 self.budgets.record_irreversible(
                     proof.agent_id, root_cap_id, proof.action, spend_amount, tx_id
                 )
