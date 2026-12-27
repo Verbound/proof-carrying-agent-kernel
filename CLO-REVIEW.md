@@ -21,9 +21,15 @@
 All checks were run locally in `/workspace/verbound-kernel-v03`:
 
 - `python3 -m unittest verbound_kernel.test_kernel`: **83/83 PASS** (v0.2 baseline intact)
-- `python3 -m unittest verbound_kernel.test_certificates verbound_kernel.test_cli`: **4/4 PASS** (covers all 13 Ed25519 parity vectors in Python, two-organization offline verification, live Rust `verbound-tcb` cross-check, `verbound wrap`, and `verbound verify-cert`)
+- `python3 -m unittest verbound_kernel.test_certificates verbound_kernel.test_cli`: **6/6 PASS** (89/89 total with `test_kernel`; covers all 17 Ed25519 parity vectors in Python, two-organization offline verification, unpinned fail-closed checks, omitted-`now` current-time expiry/not-before checks, live Rust `verbound-tcb` cross-checks, `verbound wrap`, and `verbound verify-cert`)
 - `python3 -m verbound_kernel.benchmark`: **8/8 scenarios PASS**
-- `cd tcb-rs && cargo test --offline`: **22/22 Rust unit tests PASS** + **41/41 v0.2 parity vectors PASS** + **13/13 Ed25519 certificate parity vectors PASS** (54 cross-language parity vectors total)
+- `cd tcb-rs && cargo test --offline`: **22/22 Rust unit tests PASS** + **41/41 v0.2 parity vectors PASS** + **17/17 Ed25519 certificate parity vectors PASS** (58 cross-language parity vectors total)
+
+### Pre-CLO Hardening Fixes Applied
+
+1. **Mandatory trust anchor (fail closed):** `verify_ed25519_certificate` (Python & Rust), `verbound-tcb` `verify_certificate`, and `verbound verify-cert` now fail closed unless the caller pins a non-empty `expected_pubkey_hex` or supplies a non-empty `trusted_issuers` map. Self-signed attacker certificates with no trust anchor are rejected.
+2. **Always-on expiry & not-yet-valid checks:** When `now` / `--now` is omitted, both Python (`int(time.time())`) and Rust (`SystemTime::now()`) evaluate `issued_at` and `expires_at` against the current Unix timestamp instead of skipping time checks.
+3. **README dependency & trust-anchor disclosures:** Updated `README.md` to distinguish the zero-dependency `std`/stdlib v0.2 core from the v0.3 certificate dependencies (Python `cryptography`, Rust `ed25519-dalek`), and stated plainly that issuer authentication requires a pinned public key or non-empty trusted-issuer map.
 - `cd spec-lean && lake build`: **Build completed successfully (7 jobs)**; zero `sorry`, zero custom axioms (`valid_chain_non_escalation` uses zero axioms; policy theorems use only standard Lean axioms `propext`, `Classical.choice`, `Quot.sound`).
 
 ---

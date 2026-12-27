@@ -121,17 +121,26 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
                 None => None,
             };
             let mut trusted_issuers = BTreeMap::new();
-            if let Some(JsonValue::Object(map)) = req.get("trusted_issuers") {
-                for (k, v) in map {
-                    let ks = String::from_utf16_lossy(k);
-                    if let Some(vs) = v.as_str() {
-                        trusted_issuers.insert(ks, vs);
+            if let Some(val) = req.get("trusted_issuers") {
+                match val {
+                    JsonValue::Object(map) => {
+                        for (k, v) in map {
+                            let ks = String::from_utf16_lossy(k);
+                            if let Some(vs) = v.as_str() {
+                                trusted_issuers.insert(ks, vs);
+                            }
+                        }
                     }
+                    JsonValue::Null => {}
+                    _ => return Err("field \"trusted_issuers\" must be an object".into()),
                 }
             }
             let now = match req.get("now") {
-                Some(JsonValue::Int(n)) => n.parse::<i64>().ok(),
-                _ => None,
+                None | Some(JsonValue::Null) => None,
+                Some(JsonValue::Int(n)) => {
+                    Some(n.parse::<i64>().map_err(|_| "field \"now\" must be an integer")?)
+                }
+                Some(_) => return Err("field \"now\" must be an integer".into()),
             };
             let ctx = CertificateContext {
                 expected_pubkey_hex: opt_str(req, "expected_pubkey_hex"),

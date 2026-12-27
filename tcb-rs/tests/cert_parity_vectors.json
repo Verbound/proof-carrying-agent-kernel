@@ -1,62 +1,91 @@
 [
   {
-    "expected_ok": true,
     "name": "valid_cross_org_certificate",
+    "expected_ok": true,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1700000500,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      },
+      "now": 1700000500
     }
   },
   {
-    "expected_ok": true,
     "name": "valid_certificate_with_proof_and_policy_lineage",
+    "expected_ok": true,
     "request": {
-      "authority_key_hex": "6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b",
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
+      },
+      "trusted_issuers": {
+        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
       },
       "now": 1700000500,
-      "op": "verify_certificate",
+      "proof": {
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "args": {
+          "amount": "100",
+          "recipient": "vendor_a",
+          "resource": "treasury"
+        },
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
+        "obligations": [
+          "capability_holder_matches",
+          "state_root_fresh",
+          "action_admitted",
+          "provenance_verified:resource",
+          "provenance_verified:recipient",
+          "provenance_verified:amount",
+          "resource_admitted",
+          "recipient_admitted",
+          "amount_within_bounds"
+        ],
+        "mac": "5f8342130688cb39210dbd39e76e0de7b574c5f9a2143a38bf634d9d026bbd8d"
+      },
       "policy_anchors": [
         {
-          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
+          "seq": 0,
           "author_id": "org-alpha-admin",
+          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "policy": {
             "action_privileged_args": [
               [
@@ -91,14 +120,14 @@
               "treasury"
             ]
           },
-          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-          "seq": 0,
+          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
           "signature": "41018d33d1dd18713ca37e009207cfde29725bbf0b8ddd02359d991fa73004f7"
         },
         {
-          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
+          "seq": 1,
           "author_id": "org-alpha-admin",
+          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "policy": {
             "action_privileged_args": [
               [
@@ -131,72 +160,70 @@
               "treasury"
             ]
           },
-          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "prev_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
-          "seq": 1,
+          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
           "signature": "cdced93f2678980373a018f1066a071913907a34d400172f66318e1adabd32cc"
         }
       ],
-      "proof": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "args": {
-          "amount": "100",
-          "recipient": "vendor_a",
-          "resource": "treasury"
-        },
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "mac": "f01c7129724871863fb5aecee1c804aa4ca2c923d677e6dd289a27c9959b2c67",
-        "obligations": [
-          "capability_holder_matches",
-          "state_root_fresh",
-          "action_admitted",
-          "provenance_verified:resource",
-          "provenance_verified:recipient",
-          "provenance_verified:amount",
-          "resource_admitted",
-          "recipient_admitted",
-          "amount_within_bounds"
-        ],
-        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
-      },
-      "trusted_issuers": {
-        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      "authority_key_hex": "6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b"
     }
   },
   {
-    "expected_ok": true,
     "name": "valid_certificate_cross_org_lineage_without_hmac_key",
+    "expected_ok": true,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
       "expected_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "now": 1700000500,
-      "op": "verify_certificate",
+      "proof": {
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "args": {
+          "amount": "100",
+          "recipient": "vendor_a",
+          "resource": "treasury"
+        },
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
+        "obligations": [
+          "capability_holder_matches",
+          "state_root_fresh",
+          "action_admitted",
+          "provenance_verified:resource",
+          "provenance_verified:recipient",
+          "provenance_verified:amount",
+          "resource_admitted",
+          "recipient_admitted",
+          "amount_within_bounds"
+        ],
+        "mac": "5f8342130688cb39210dbd39e76e0de7b574c5f9a2143a38bf634d9d026bbd8d"
+      },
       "policy_anchors": [
         {
-          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
+          "seq": 0,
           "author_id": "org-alpha-admin",
+          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "policy": {
             "action_privileged_args": [
               [
@@ -231,14 +258,14 @@
               "treasury"
             ]
           },
-          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-          "seq": 0,
+          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
           "signature": "41018d33d1dd18713ca37e009207cfde29725bbf0b8ddd02359d991fa73004f7"
         },
         {
-          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
+          "seq": 1,
           "author_id": "org-alpha-admin",
+          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "policy": {
             "action_privileged_args": [
               [
@@ -271,277 +298,254 @@
               "treasury"
             ]
           },
-          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "prev_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
-          "seq": 1,
+          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
           "signature": "cdced93f2678980373a018f1066a071913907a34d400172f66318e1adabd32cc"
         }
-      ],
-      "proof": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "args": {
-          "amount": "100",
-          "recipient": "vendor_a",
-          "resource": "treasury"
-        },
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "mac": "f01c7129724871863fb5aecee1c804aa4ca2c923d677e6dd289a27c9959b2c67",
-        "obligations": [
-          "capability_holder_matches",
-          "state_root_fresh",
-          "action_admitted",
-          "provenance_verified:resource",
-          "provenance_verified:recipient",
-          "provenance_verified:amount",
-          "resource_admitted",
-          "recipient_admitted",
-          "amount_within_bounds"
-        ],
-        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
-      }
+      ]
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_tampered_action",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
+        "cert_version": "1",
+        "cert_id": "cert-alpha-0001",
+        "issuer_id": "org-alpha",
+        "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
         "action": "delete_all",
         "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
-        "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
-        "issuer_id": "org-alpha",
-        "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1700000500,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      },
+      "now": 1700000500
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_tampered_state_root",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "state_root": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1700000500,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      },
+      "now": 1700000500
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_corrupted_signature",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "00e7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "006004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1700000500,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      },
+      "now": 1700000500
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_wrong_expected_pubkey",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
       "expected_pubkey_hex": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
-      "now": 1700000500,
-      "op": "verify_certificate"
+      "now": 1700000500
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_untrusted_issuer",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1700000500,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-beta": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
-      }
+      },
+      "now": 1700000500
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_expired_certificate",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1700009999,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      },
+      "now": 1700009999
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_not_yet_valid_certificate",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
       },
-      "now": 1699999999,
-      "op": "verify_certificate",
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      },
+      "now": 1699999999
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_mismatched_proof",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-0001",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-0001",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "3fe7084f68c9c0b0f272e32a7d0969cccbe07b4c03ac1181dc55a6b525322fe616f64a8addbe953c973d89f38c0548dcc1376a74697617df1da7a56578c36b04",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
+      },
+      "trusted_issuers": {
+        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
       },
       "now": 1700000500,
-      "op": "verify_certificate",
       "proof": {
         "action": "query",
         "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
         "args": {
           "amount": "100",
           "recipient": "vendor_a",
           "resource": "treasury"
         },
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
         "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "mac": "f01c7129724871863fb5aecee1c804aa4ca2c923d677e6dd289a27c9959b2c67",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
         "obligations": [
           "capability_holder_matches",
           "state_root_fresh",
@@ -553,42 +557,42 @@
           "recipient_admitted",
           "amount_within_bounds"
         ],
-        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
-      },
-      "trusted_issuers": {
-        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
+        "mac": "5f8342130688cb39210dbd39e76e0de7b574c5f9a2143a38bf634d9d026bbd8d"
       }
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_relaxed_policy_lineage",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-relaxed",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-relaxed",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "ca1da8aa2b222e27528163feb8aaa35196ab99b5c82c8cfcb5b2f71f0a802cbd",
         "policy_digest": "73b72742774fff7b0cd1b192e76ebfcb4b2d52dddb59cf7de59e27592531b842",
-        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
-        "proof_digest": "6ce7e23996a899442f6a78a36487a21f0bf5e81431159c7dbb0112154ef4ca6a",
-        "signature_hex": "23b2efde0114b34a8384325bced5b4ef779472de62e762fdd4e8b67fe7293f28ea543fed25b84cc8da209eb8cd48a6e7834ebb4623796023d3024f022a4a1104",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "292e99d6e2f8a3b4bd882eb7362da88d6cdf66571529cce620fef638866e0a9c78dc5c547b3034aff4bc6180604c26ec4061ec21cf303625d180efda86816d0d",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
+      },
+      "trusted_issuers": {
+        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
       },
       "now": 1700000500,
-      "op": "verify_certificate",
       "policy_anchors": [
         {
-          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
+          "seq": 0,
           "author_id": "org-alpha-admin",
+          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "policy": {
             "action_privileged_args": [
               [
@@ -623,14 +627,14 @@
               "treasury"
             ]
           },
-          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-          "seq": 0,
+          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
           "signature": "41018d33d1dd18713ca37e009207cfde29725bbf0b8ddd02359d991fa73004f7"
         },
         {
-          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
+          "seq": 1,
           "author_id": "org-alpha-admin",
+          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "policy": {
             "action_privileged_args": [
               [
@@ -663,89 +667,89 @@
               "treasury"
             ]
           },
-          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "prev_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
-          "seq": 1,
+          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
           "signature": "cdced93f2678980373a018f1066a071913907a34d400172f66318e1adabd32cc"
         },
         {
-          "anchor_hash": "762ab07777769598354776546e38a4cbc77b5e8fe1eac5faf4a55bf2aa0dc329",
+          "seq": 2,
           "author_id": "rogue-admin",
+          "policy_digest": "73b72742774fff7b0cd1b192e76ebfcb4b2d52dddb59cf7de59e27592531b842",
           "policy": {
-            "action_privileged_args": [
-              [
-                "write_record",
-                [
-                  "resource",
-                  "value"
-                ]
-              ]
-            ],
             "allowed_actions": [
               "delete_all",
               "query",
               "transfer"
             ],
-            "amount_actions": [
-              "transfer"
-            ],
-            "amount_max": "50000",
-            "amount_min": "1",
-            "privileged_args": [
-              "amount",
-              "recipient",
-              "resource"
+            "resource_allowlist": [
+              "ops",
+              "treasury"
             ],
             "recipient_allowlist": [
               "attacker",
               "vendor_a",
               "vendor_b"
             ],
-            "require_trusted_provenance": true,
-            "resource_allowlist": [
-              "ops",
-              "treasury"
-            ]
+            "amount_min": "1",
+            "amount_max": "50000",
+            "amount_actions": [
+              "transfer"
+            ],
+            "privileged_args": [
+              "amount",
+              "recipient",
+              "resource"
+            ],
+            "action_privileged_args": [
+              [
+                "write_record",
+                [
+                  "resource",
+                  "value"
+                ]
+              ]
+            ],
+            "require_trusted_provenance": true
           },
-          "policy_digest": "73b72742774fff7b0cd1b192e76ebfcb4b2d52dddb59cf7de59e27592531b842",
           "prev_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
-          "seq": 2,
+          "anchor_hash": "762ab07777769598354776546e38a4cbc77b5e8fe1eac5faf4a55bf2aa0dc329",
           "signature": "0000000000000000000000000000000000000000000000000000000000000000"
         }
-      ],
-      "trusted_issuers": {
-        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
-      }
+      ]
     }
   },
   {
-    "expected_ok": false,
     "name": "reject_mismatched_policy_root_digest",
+    "expected_ok": false,
     "request": {
+      "op": "verify_certificate",
       "certificate": {
-        "action": "transfer",
-        "agent_id": "agent-1",
-        "capability_digest": "dac550625adf2d2f33bb00e9eb0ce4deab94eb89a86ca904c061fa65c8497788",
-        "capability_id": "cap-99b714a04d4479ab",
-        "cert_id": "cert-alpha-wrongroot",
         "cert_version": "1",
-        "expires_at": 1700003600,
-        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "issued_at": 1700000000,
+        "cert_id": "cert-alpha-wrongroot",
         "issuer_id": "org-alpha",
         "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
         "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
-        "policy_root_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "proof_digest": "3a499a5e12fcc32c35d1c85ffd2a8a5bed13a102b7277a20743d7fa082de44f7",
-        "signature_hex": "30efe546b27fcca762fc5be8b45d167e11fe06d1faba9275b2332964fe5053402a9b10a7be5ba00b894f07347b3c2ea55ba26b8140574f3eb7c734c8eee4d504",
-        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739"
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "03d16ad9e1980cfb20570195a5d01de9ba172ed99c5ce4aae792e92c85f68b86d93eb433c7f490882678926f90a6d48eac36e9472a4db82e3f2fe1304b312502",
+        "policy_root_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "trusted_issuers": {
+        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
       },
       "now": 1700000500,
-      "op": "verify_certificate",
       "policy_anchors": [
         {
-          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
+          "seq": 0,
           "author_id": "org-alpha-admin",
+          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "policy": {
             "action_privileged_args": [
               [
@@ -780,14 +784,14 @@
               "treasury"
             ]
           },
-          "policy_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765",
           "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-          "seq": 0,
+          "anchor_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
           "signature": "41018d33d1dd18713ca37e009207cfde29725bbf0b8ddd02359d991fa73004f7"
         },
         {
-          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
+          "seq": 1,
           "author_id": "org-alpha-admin",
+          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "policy": {
             "action_privileged_args": [
               [
@@ -820,12 +824,115 @@
               "treasury"
             ]
           },
-          "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
           "prev_hash": "9bf039a61737d2e31752371d5eb933d719f97e3e662c93986dadbca230e574b1",
-          "seq": 1,
+          "anchor_hash": "6693b2ac0e1668bc2aee53cd3c2fe65e9dc9583e1ff62e300f463786b15db0de",
           "signature": "cdced93f2678980373a018f1066a071913907a34d400172f66318e1adabd32cc"
         }
-      ],
+      ]
+    }
+  },
+  {
+    "name": "reject_unpinned_self_signed_attacker_certificate",
+    "expected_ok": false,
+    "request": {
+      "op": "verify_certificate",
+      "certificate": {
+        "cert_version": "1",
+        "cert_id": "cert-attacker-0001",
+        "issuer_id": "attacker",
+        "issuer_pubkey_hex": "2543b92ff1095511476adc8369db6ddc933665a11978dda1404ee1066ca9559d",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "54a7edc6a9eec331b844c480aafa915c3ebcbbf3ee87557081160fdf0b25dc83ef01633c84b622c79da4810c93b25a9cac96af78eee7e1117f37ad0a2a682d0c"
+      },
+      "now": 1700000500
+    }
+  },
+  {
+    "name": "reject_empty_trusted_issuers_without_pinned_pubkey",
+    "expected_ok": false,
+    "request": {
+      "op": "verify_certificate",
+      "certificate": {
+        "cert_version": "1",
+        "cert_id": "cert-alpha-0001",
+        "issuer_id": "org-alpha",
+        "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
+      },
+      "trusted_issuers": {},
+      "now": 1700000500
+    }
+  },
+  {
+    "name": "reject_expired_certificate_when_now_omitted",
+    "expected_ok": false,
+    "request": {
+      "op": "verify_certificate",
+      "certificate": {
+        "cert_version": "1",
+        "cert_id": "cert-alpha-0001",
+        "issuer_id": "org-alpha",
+        "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 1700000000,
+        "expires_at": 1700003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "6c6004df41a2383559a332560b269a948ba604c59f4906a844dab3c2b163a5dffd09d1a67162079b58d3bde9eca3363e492f76eea230ac96656aa3963c415507",
+        "policy_root_digest": "983703afb394d30d4d28ffaa0f267e27714debd403ccc828e23bdb295e365765"
+      },
+      "trusted_issuers": {
+        "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
+      }
+    }
+  },
+  {
+    "name": "reject_not_yet_valid_certificate_when_now_omitted",
+    "expected_ok": false,
+    "request": {
+      "op": "verify_certificate",
+      "certificate": {
+        "cert_version": "1",
+        "cert_id": "cert-alpha-future",
+        "issuer_id": "org-alpha",
+        "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "issued_at": 4000000000,
+        "expires_at": 4000003600,
+        "action": "transfer",
+        "agent_id": "agent-1",
+        "capability_id": "cap-5a0552a66f344de7",
+        "capability_digest": "73ec28858e556b5b1dc682b90bbead25684a8f55858fb69aacf5d4648aacab04",
+        "proof_digest": "e5aaa4c68d6eac89dfb71f8d5eef1a88d2fa4800a316e4ac269c3e75dc4b302d",
+        "policy_digest": "2352d0460a0aa5209c96c9dacc7bd587bf5a5f5288aa501b449c3659ead9d4df",
+        "state_root": "501475e4211883e7ab2cf6ea292d48776f29b092d2f2887b6c0d7323865d1739",
+        "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_hex": "87269b54fa82c68dff4fc34414bd207feedee888c62b409f73730f3063c48bdab1565b9b71559b8e56d32798b733beebbdae1000ae709f3148e8d8f8acecb201"
+      },
       "trusted_issuers": {
         "org-alpha": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8"
       }

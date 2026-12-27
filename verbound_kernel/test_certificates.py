@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -151,6 +152,23 @@ def build_parity_vectors() -> list[dict]:
         policy_root_digest="a" * 64,
     ).to_dict()
 
+    # Self-signed certificate from an arbitrary attacker issuer
+    attacker = Ed25519CertificateIssuer.from_seed_bytes("attacker", bytes(range(64, 96)))
+    attacker_cert = attacker.issue(
+        proof,
+        issued_at=1_700_000_000,
+        ttl_seconds=3600,
+        cert_id="cert-attacker-0001",
+    ).to_dict()
+
+    # Far-future certificate (not yet valid at current wall-clock time)
+    future_cert = org_a.issue(
+        proof,
+        issued_at=4_000_000_000,
+        ttl_seconds=3600,
+        cert_id="cert-alpha-future",
+    ).to_dict()
+
     return [
         {
             "name": "valid_cross_org_certificate",
@@ -290,13 +308,50 @@ def build_parity_vectors() -> list[dict]:
                 "policy_anchors": anchors,
             },
         },
+        {
+            "name": "reject_unpinned_self_signed_attacker_certificate",
+            "expected_ok": False,
+            "request": {
+                "op": "verify_certificate",
+                "certificate": attacker_cert,
+                "now": 1_700_000_500,
+            },
+        },
+        {
+            "name": "reject_empty_trusted_issuers_without_pinned_pubkey",
+            "expected_ok": False,
+            "request": {
+                "op": "verify_certificate",
+                "certificate": cert,
+                "trusted_issuers": {},
+                "now": 1_700_000_500,
+            },
+        },
+        {
+            "name": "reject_expired_certificate_when_now_omitted",
+            "expected_ok": False,
+            "request": {
+                "op": "verify_certificate",
+                "certificate": cert,
+                "trusted_issuers": trusted,
+            },
+        },
+        {
+            "name": "reject_not_yet_valid_certificate_when_now_omitted",
+            "expected_ok": False,
+            "request": {
+                "op": "verify_certificate",
+                "certificate": future_cert,
+                "trusted_issuers": trusted,
+            },
+        },
     ]
 
 
 class TestEd25519Certificates(unittest.TestCase):
     def test_all_parity_vectors_in_python(self) -> None:
         vectors = build_parity_vectors()
-        self.assertGreaterEqual(len(vectors), 13)
+        self.assertGreaterEqual(len(vectors), 17)
         for item in vectors:
             req = item["request"]
             ok, errs = verify_ed25519_certificate(
@@ -364,6 +419,129 @@ class TestEd25519Certificates(unittest.TestCase):
                 proof=proof,
             )
             self.assertTrue(r_ok, r_errs)
+
+
+    def test_unpinned_attacker_certificate_fails_closed(self) -> None:
+        attacker = Ed25519CertificateIssuer("attacker")
+        state = WorldState(accounts={"treasury": "5000", "vendor_a": "0"})
+        pol = _base_policy()
+        pv = ProofVerifier(
+            pol,
+            state_root_fn=state.root,
+            history_hash_fn=lambda: GENESIS_HASH,
+            clock_fn=lambda: 100,
+        )
+        cap = pv.issue_capability(
+            holder="agent-alpha",
+            actions=frozenset({"transfer"}),
+            resources=frozenset({"treasury"}),
+            recipients=frozenset({"vendor_a"}),
+            max_amount=Decimal("250"),
+            expires_at=500,
+        )
+        proof = pv.construct(
+            ActionRequest(
+                action="transfer",
+                agent_id="agent-alpha",
+                capability=cap,
+                args={
+                    "resource": pv.provenance.mint_trusted("treasury", origin="attacker"),
+                    "recipient": pv.provenance.mint_trusted("vendor_a", origin="attacker"),
+                    "amount": pv.provenance.mint_trusted("50", origin="attacker"),
+                },
+            )
+        )
+        cert = attacker.issue(proof, issued_at=100, ttl_seconds=60)
+
+        # Neither expected_pubkey_hex nor non-empty trusted_issuers -> MUST fail closed
+        ok, errs = verify_ed25519_certificate(cert, now=120)
+        self.assertFalse(ok)
+        self.assertTrue(any("trust anchor" in e for e in errs), errs)
+
+        ok_empty, errs_empty = verify_ed25519_certificate(cert, trusted_issuers={}, now=120)
+        self.assertFalse(ok_empty)
+        self.assertTrue(any("trust anchor" in e for e in errs_empty), errs_empty)
+
+        tcb_bin = Path(__file__).resolve().parent.parent / "tcb-rs" / "target" / "debug" / "verbound-tcb"
+        if tcb_bin.exists():
+            r_ok, r_errs = verify_certificate_with_rust(cert, tcb_binary=tcb_bin, now=120)
+            self.assertFalse(r_ok)
+            self.assertTrue(any("trust anchor" in e for e in r_errs), r_errs)
+
+            r_ok2, r_errs2 = verify_certificate_with_rust(
+                cert, tcb_binary=tcb_bin, trusted_issuers={}, now=120
+            )
+            self.assertFalse(r_ok2)
+            self.assertTrue(any("trust anchor" in e for e in r_errs2), r_errs2)
+
+    def test_omitted_now_enforces_current_time_validity(self) -> None:
+        org_a = Ed25519CertificateIssuer("org-alpha")
+        state = WorldState(accounts={"treasury": "5000", "vendor_a": "0"})
+        pol = _base_policy()
+        now_ts = int(time.time())
+        pv = ProofVerifier(
+            pol,
+            state_root_fn=state.root,
+            history_hash_fn=lambda: GENESIS_HASH,
+            clock_fn=lambda: now_ts,
+        )
+        cap = pv.issue_capability(
+            holder="agent-alpha",
+            actions=frozenset({"transfer"}),
+            resources=frozenset({"treasury"}),
+            recipients=frozenset({"vendor_a"}),
+            max_amount=Decimal("250"),
+            expires_at=now_ts + 3600,
+        )
+        proof = pv.construct(
+            ActionRequest(
+                action="transfer",
+                agent_id="agent-alpha",
+                capability=cap,
+                args={
+                    "resource": pv.provenance.mint_trusted("treasury", origin="org-alpha"),
+                    "recipient": pv.provenance.mint_trusted("vendor_a", origin="org-alpha"),
+                    "amount": pv.provenance.mint_trusted("50", origin="org-alpha"),
+                },
+            )
+        )
+        trusted = {"org-alpha": org_a.public_key_hex}
+
+        # Currently valid cert succeeds when now is omitted
+        live_cert = org_a.issue(proof, issued_at=now_ts - 10, ttl_seconds=300)
+        ok_live, errs_live = verify_ed25519_certificate(live_cert, trusted_issuers=trusted)
+        self.assertTrue(ok_live, errs_live)
+
+        # Expired cert fails when now is omitted
+        expired_cert = org_a.issue(proof, issued_at=now_ts - 3600, ttl_seconds=60)
+        ok_exp, errs_exp = verify_ed25519_certificate(expired_cert, trusted_issuers=trusted)
+        self.assertFalse(ok_exp)
+        self.assertTrue(any("expired" in e for e in errs_exp), errs_exp)
+
+        # Not-yet-valid cert fails when now is omitted
+        future_cert = org_a.issue(proof, issued_at=now_ts + 3600, ttl_seconds=60)
+        ok_fut, errs_fut = verify_ed25519_certificate(future_cert, trusted_issuers=trusted)
+        self.assertFalse(ok_fut)
+        self.assertTrue(any("not yet valid" in e for e in errs_fut), errs_fut)
+
+        tcb_bin = Path(__file__).resolve().parent.parent / "tcb-rs" / "target" / "debug" / "verbound-tcb"
+        if tcb_bin.exists():
+            r_live, r_live_errs = verify_certificate_with_rust(
+                live_cert, tcb_binary=tcb_bin, trusted_issuers=trusted
+            )
+            self.assertTrue(r_live, r_live_errs)
+
+            r_exp, r_exp_errs = verify_certificate_with_rust(
+                expired_cert, tcb_binary=tcb_bin, trusted_issuers=trusted
+            )
+            self.assertFalse(r_exp)
+            self.assertTrue(any("expired" in e for e in r_exp_errs), r_exp_errs)
+
+            r_fut, r_fut_errs = verify_certificate_with_rust(
+                future_cert, tcb_binary=tcb_bin, trusted_issuers=trusted
+            )
+            self.assertFalse(r_fut)
+            self.assertTrue(any("not yet valid" in e for e in r_fut_errs), r_fut_errs)
 
 
 if __name__ == "__main__":

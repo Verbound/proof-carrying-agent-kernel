@@ -95,6 +95,28 @@ class TestVerboundCLI(unittest.TestCase):
             self.assertEqual(p_bad.returncode, 1)
             self.assertFalse(json.loads(p_bad.stdout)["ok"])
 
+            # Unpinned verify-cert MUST fail closed
+            p_unpinned = subprocess.run(
+                [sys.executable, "-m", "verbound_kernel", "verify-cert", "--cert", str(cert_ok),
+                 "--now", str(valid_req["now"])],
+                cwd=str(REPO_ROOT), text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(p_unpinned.returncode, 1)
+            unpinned_resp = json.loads(p_unpinned.stdout)
+            self.assertFalse(unpinned_resp["ok"])
+            self.assertTrue(any("trust anchor" in e for e in unpinned_resp["errors"]))
+
+            # Omitting --now on a historical (expired) cert MUST fail closed using current Unix time
+            p_expired = subprocess.run(
+                [sys.executable, "-m", "verbound_kernel", "verify-cert", "--cert", str(cert_ok),
+                 "--trusted-issuers", str(trusted)],
+                cwd=str(REPO_ROOT), text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(p_expired.returncode, 1)
+            expired_resp = json.loads(p_expired.stdout)
+            self.assertFalse(expired_resp["ok"])
+            self.assertTrue(any("expired" in e for e in expired_resp["errors"]))
+
             if tcb_bin.exists():
                 r_ok = subprocess.run(
                     [sys.executable, "-m", "verbound_kernel", "verify-cert", "--cert", str(cert_ok),
@@ -104,6 +126,22 @@ class TestVerboundCLI(unittest.TestCase):
                 )
                 self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
                 self.assertTrue(json.loads(r_ok.stdout)["ok"])
+
+                r_unpinned = subprocess.run(
+                    [sys.executable, "-m", "verbound_kernel", "verify-cert", "--cert", str(cert_ok),
+                     "--now", str(valid_req["now"]), "--rust-bin", str(tcb_bin)],
+                    cwd=str(REPO_ROOT), text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(r_unpinned.returncode, 1)
+                self.assertFalse(json.loads(r_unpinned.stdout)["ok"])
+
+                r_expired = subprocess.run(
+                    [sys.executable, "-m", "verbound_kernel", "verify-cert", "--cert", str(cert_ok),
+                     "--trusted-issuers", str(trusted), "--rust-bin", str(tcb_bin)],
+                    cwd=str(REPO_ROOT), text=True, capture_output=True, check=False,
+                )
+                self.assertEqual(r_expired.returncode, 1)
+                self.assertFalse(json.loads(r_expired.stdout)["ok"])
 
 
 if __name__ == "__main__":

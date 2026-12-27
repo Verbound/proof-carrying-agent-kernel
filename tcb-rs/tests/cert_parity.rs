@@ -48,7 +48,7 @@ fn python_minted_ed25519_certificate_vectors_match_expected_verdicts() {
     let raw = include_str!("cert_parity_vectors.json");
     let doc = parse(raw).expect("cert_parity_vectors.json must parse");
     let vectors = doc.as_array().expect("top-level JSON must be an array");
-    assert!(vectors.len() >= 12, "expected at least 12 Ed25519 parity vectors");
+    assert!(vectors.len() >= 17, "expected at least 17 Ed25519 parity vectors");
 
     for (idx, item) in vectors.iter().enumerate() {
         let name = item

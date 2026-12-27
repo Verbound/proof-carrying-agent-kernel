@@ -276,7 +276,13 @@ def verify_ed25519_certificate(
     policy_anchors: Sequence[Mapping[str, Any]] | None = None,
     authority_key: bytes | None = None,
 ) -> tuple[bool, list[str]]:
-    """Verify a portable Ed25519 action certificate. Returns (ok, errors)."""
+    """Verify a portable Ed25519 action certificate. Returns (ok, errors).
+
+    Fails closed unless the caller pins expected_pubkey_hex or supplies a
+    non-empty trusted_issuers mapping. When now is omitted (None),
+    the current Unix timestamp (int(time.time())) is used so expiry and
+    not-yet-valid checks are always enforced.
+    """
     d = cert.to_dict() if isinstance(cert, Ed25519ActionCertificate) else dict(cert)
     errors: list[str] = []
 
@@ -311,26 +317,41 @@ def verify_ed25519_certificate(
     if not isinstance(exp, int) or isinstance(exp, bool):
         errors.append("expires_at must be an integer")
         exp = None
+    effective_now: int | None = None
+    if now is None:
+        effective_now = int(time.time())
+    elif isinstance(now, bool) or not isinstance(now, int):
+        errors.append("now must be an integer Unix timestamp")
+    else:
+        effective_now = now
+
     if iat is not None and exp is not None:
         if exp < iat:
             errors.append("certificate expires_at precedes issued_at")
-        if now is not None:
-            if now < iat:
+        if effective_now is not None:
+            if effective_now < iat:
                 errors.append("certificate is not yet valid (now < issued_at)")
-            if now > exp:
+            if effective_now > exp:
                 errors.append("certificate has expired (now > expires_at)")
 
     issuer_id = str(d.get("issuer_id", ""))
     pk_hex = str(d.get("issuer_pubkey_hex", "")).lower()
 
+    has_expected_pk = isinstance(expected_pubkey_hex, str) and bool(expected_pubkey_hex.strip())
+    has_trusted_issuers = bool(trusted_issuers)
+    if not has_expected_pk and not has_trusted_issuers:
+        errors.append(
+            "missing trust anchor: caller must pin expected_pubkey_hex or supply a non-empty trusted_issuers map"
+        )
+
     if expected_pubkey_hex is not None:
-        if not hmac.compare_digest(pk_hex, expected_pubkey_hex.lower()):
+        if not hmac.compare_digest(pk_hex, expected_pubkey_hex.strip().lower()):
             errors.append("certificate issuer_pubkey_hex does not match expected public key")
 
     if trusted_issuers:
         if issuer_id not in trusted_issuers:
             errors.append(f"certificate issuer {issuer_id!r} is not in trusted_issuers")
-        elif not hmac.compare_digest(pk_hex, trusted_issuers[issuer_id].lower()):
+        elif not hmac.compare_digest(pk_hex, trusted_issuers[issuer_id].strip().lower()):
             errors.append(
                 f"certificate issuer_pubkey_hex does not match trusted key for issuer {issuer_id!r}"
             )
@@ -413,7 +434,7 @@ def verify_certificate_with_rust(
     }
     if expected_pubkey_hex is not None:
         req["expected_pubkey_hex"] = expected_pubkey_hex
-    if trusted_issuers:
+    if trusted_issuers is not None:
         req["trusted_issuers"] = dict(trusted_issuers)
     if now is not None:
         req["now"] = int(now)

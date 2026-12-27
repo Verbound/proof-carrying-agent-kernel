@@ -120,14 +120,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_wrap.add_argument("child_cmd", nargs=argparse.REMAINDER, help="Child MCP server command after --")
     p_wrap.set_defaults(func=_cmd_wrap)
 
-    p_vc = sub.add_parser("verify-cert", help="Verify a portable Ed25519 action certificate offline")
+    p_vc = sub.add_parser(
+        "verify-cert",
+        help="Verify a portable Ed25519 action certificate offline (requires --pubkey-hex or non-empty --trusted-issuers)",
+    )
     p_vc.add_argument("--cert", required=True, help="Path to certificate JSON (or - for stdin)")
-    p_vc.add_argument("--pubkey-hex", default=None, help="Expected 32-byte issuer Ed25519 public key (hex)")
-    p_vc.add_argument("--trusted-issuers", default=None, help="Path to JSON map {issuer_id: pubkey_hex}")
+    p_vc.add_argument(
+        "--pubkey-hex",
+        default=None,
+        help="Expected 32-byte issuer Ed25519 public key (hex); required unless --trusted-issuers is supplied",
+    )
+    p_vc.add_argument(
+        "--trusted-issuers",
+        default=None,
+        help="Path to non-empty JSON map {issuer_id: pubkey_hex}; required unless --pubkey-hex is supplied",
+    )
     p_vc.add_argument("--proof", default=None, help="Optional path to ActionProof JSON to cross-check")
     p_vc.add_argument("--policy-anchors", default=None, help="Optional path to PolicyAnchorChain JSON array")
     p_vc.add_argument("--authority-key-hex", default=None, help="Optional hex authority key for anchor HMACs")
-    p_vc.add_argument("--now", type=int, default=None, help="Unix timestamp for expiry/not-before checks")
+    p_vc.add_argument(
+        "--now",
+        type=int,
+        default=None,
+        help="Unix timestamp for expiry/not-before checks (defaults to current Unix time when omitted)",
+    )
     p_vc.add_argument("--rust-bin", default=None, help="Path to compiled verbound-tcb binary for Rust verification")
     p_vc.set_defaults(func=_cmd_verify_cert)
 

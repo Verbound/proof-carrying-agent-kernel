@@ -1,4 +1,4 @@
-//! Verbound \`verbound-tcb\`: zero-dependency Rust Layer 1 verifier prototype.
+//! Verbound `verbound-tcb`: Rust Layer 1 verifier prototype (`std`-only v0.2 core + audited `ed25519-dalek` certificates).
 //!
 //! Modules:
 //! * [\`crypto\`]: SHA-256, HMAC-SHA256, constant-time comparison.

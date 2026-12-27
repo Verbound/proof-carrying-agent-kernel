@@ -902,8 +902,9 @@ fn verify_policy_lineage_inner(
 /// - missing/malformed fields or unsupported `cert_version`
 /// - invalid or non-canonical Ed25519 public key or signature (`verify_strict`)
 /// - payload tampering
+/// - missing trust anchor (neither non-empty `expected_pubkey_hex` nor non-empty `trusted_issuers`)
 /// - untrusted issuer or public key mismatch against `expected_pubkey_hex` / `trusted_issuers`
-/// - expired or not-yet-valid timestamps when `ctx.now` is provided
+/// - expired or not-yet-valid timestamps (uses current Unix time when `ctx.now` is `None`)
 /// - mismatch against an optionally supplied `ActionProof` JSON object
 /// - policy lineage tampering or relaxation when `policy_anchors` are supplied
 pub fn verify_ed25519_certificate(
@@ -961,16 +962,28 @@ pub fn verify_ed25519_certificate(
             None
         }
     };
+    let effective_now: Option<i64> = match ctx.now {
+        Some(t) => Some(t),
+        None => match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => i64::try_from(d.as_secs()).ok(),
+            Err(_) => None,
+        },
+    };
     if let (Some(iat), Some(exp)) = (issued_at, expires_at) {
         if exp < iat {
             vd.push("certificate expires_at precedes issued_at");
         }
-        if let Some(now) = ctx.now {
-            if now < iat {
-                vd.push("certificate is not yet valid (now < issued_at)");
+        match effective_now {
+            Some(now) => {
+                if now < iat {
+                    vd.push("certificate is not yet valid (now < issued_at)");
+                }
+                if now > exp {
+                    vd.push("certificate has expired (now > expires_at)");
+                }
             }
-            if now > exp {
-                vd.push("certificate has expired (now > expires_at)");
+            None => {
+                vd.push("system clock unavailable for certificate validity check");
             }
         }
     }
@@ -978,8 +991,18 @@ pub fn verify_ed25519_certificate(
     let issuer_id = get_str(o, "issuer_id").unwrap_or_default();
     let pubkey_hex = get_str(o, "issuer_pubkey_hex").unwrap_or_default().to_ascii_lowercase();
 
+    let has_expected_pk = ctx
+        .expected_pubkey_hex
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    let has_trusted_issuers = !ctx.trusted_issuers.is_empty();
+    if !has_expected_pk && !has_trusted_issuers {
+        vd.push("missing trust anchor: caller must pin expected_pubkey_hex or supply a non-empty trusted_issuers map");
+    }
+
     if let Some(expected_pk) = &ctx.expected_pubkey_hex {
-        if !mac_eq(&pubkey_hex, &expected_pk.to_ascii_lowercase()) {
+        if !mac_eq(&pubkey_hex, &expected_pk.trim().to_ascii_lowercase()) {
             vd.push("certificate issuer_pubkey_hex does not match expected public key");
         }
     }
@@ -987,7 +1010,7 @@ pub fn verify_ed25519_certificate(
         match ctx.trusted_issuers.get(&issuer_id) {
             None => vd.push(format!("certificate issuer {:?} is not in trusted_issuers", issuer_id)),
             Some(trusted_pk) => {
-                if !mac_eq(&pubkey_hex, &trusted_pk.to_ascii_lowercase()) {
+                if !mac_eq(&pubkey_hex, &trusted_pk.trim().to_ascii_lowercase()) {
                     vd.push(format!(
                         "certificate issuer_pubkey_hex does not match trusted key for issuer {:?}",
                         issuer_id
