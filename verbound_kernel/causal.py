@@ -8,7 +8,9 @@ I-3 Non-Monopolizable Option-Space   -> Authenticated LeaseRegistry wired into e
 I-4 Compression Invariance           -> Exact symbolic unbounded policy equivalence solver
 L3  Monotonic Constraint Refinement  -> Exact symbolic unbounded refinement solver (E(P') <= E(P))
 
-Zero external dependencies: Python 3 standard library only.
+Core module uses the Python 3 standard library only; signed irreversible-stock
+replenishments delegate Ed25519 verification to `verbound_kernel.stock_budget`
+(which requires `cryptography`).
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import copy
 import hashlib
 import hmac
 import json
+import math
 import secrets
 import sqlite3
 import threading
@@ -672,7 +675,18 @@ class Lease:
 
 
 class LeaseRegistry:
-    """Thread-safe, principal-authenticated lease registry for shared resources."""
+    """Thread-safe, principal-authenticated lease registry for shared resources.
+
+    Supports both per-principal `max_share` quotas and a global `min_free_share`
+    free-capacity floor across all principals combined.
+    """
+
+    @staticmethod
+    def _validate_min_free_share(value: float) -> float:
+        v = float(value)
+        if not math.isfinite(v) or v < 0.0 or v >= 1.0:
+            raise ValueError("min_free_share must be finite and in [0.0, 1.0)")
+        return v
 
     def __init__(
         self,
@@ -682,23 +696,67 @@ class LeaseRegistry:
         *,
         max_share: float = 0.5,
         max_exclusive_ticks: int = 10,
+        min_free_share: float = 0.0,
     ) -> None:
         self.ledger = ledger
         self._state_root = state_root_fn
         self._verify_principal = principal_verifier
         self.max_share = max_share
         self.max_exclusive_ticks = max_exclusive_ticks
+        self.min_free_share = self._validate_min_free_share(min_free_share)
         self.capacity: dict[str, float] = {}
+        self.min_free_shares: dict[str, float] = {}
         self.leases: dict[str, Lease] = {}
         self.now = 0
         self._counter = 0
         self._lock = threading.RLock()
 
-    def register_resource(self, resource: str, capacity: float) -> None:
-        if capacity <= 0:
+    def register_resource(
+        self,
+        resource: str,
+        capacity: float,
+        *,
+        min_free_share: float | None = None,
+    ) -> None:
+        if not math.isfinite(capacity) or capacity <= 0:
             raise ValueError("capacity must be positive")
         with self._lock:
             self.capacity[resource] = float(capacity)
+            if min_free_share is not None:
+                self.min_free_shares[resource] = self._validate_min_free_share(min_free_share)
+
+    def set_min_free_share(self, resource: str, min_free_share: float) -> None:
+        validated = self._validate_min_free_share(min_free_share)
+        with self._lock:
+            if resource not in self.capacity:
+                raise KeyError(f"unknown resource {resource!r}")
+            self.min_free_shares[resource] = validated
+
+    def effective_min_free_share(self, resource: str) -> float:
+        with self._lock:
+            return self.min_free_shares.get(resource, self.min_free_share)
+
+    def min_free_capacity(self, resource: str) -> float:
+        with self._lock:
+            if resource not in self.capacity:
+                raise KeyError(f"unknown resource {resource!r}")
+            return self.capacity[resource] * self.effective_min_free_share(resource)
+
+    def free_capacity(self, resource: str) -> float:
+        with self._lock:
+            if resource not in self.capacity:
+                raise KeyError(f"unknown resource {resource!r}")
+            return max(0.0, self.capacity[resource] - self.total_held(resource))
+
+    def available_capacity(self, resource: str) -> float:
+        """Remaining allocatable capacity above the global free-capacity floor."""
+        with self._lock:
+            if resource not in self.capacity:
+                raise KeyError(f"unknown resource {resource!r}")
+            return max(
+                0.0,
+                self.capacity[resource] - self.min_free_capacity(resource) - self.total_held(resource),
+            )
 
     def advance_time(self, ticks: int) -> int:
         if ticks < 0:
@@ -763,7 +821,18 @@ class LeaseRegistry:
                     "I-3",
                     f"{agent_id!r} would exceed max_share ({self.max_share:.0%}) of {resource!r}",
                 )
-            if self.total_held(resource) + amount > cap + 1e-12:
+            eff_floor = self.effective_min_free_share(resource)
+            min_free_cap = cap * eff_floor
+            max_joint = cap - min_free_cap
+            projected = self.total_held(resource) + amount
+            if projected > max_joint + 1e-12:
+                if min_free_cap > 0.0 and projected <= cap + 1e-12:
+                    raise InvariantViolation(
+                        "I-3",
+                        f"global free-capacity floor violated on {resource!r}: "
+                        f"combined held {projected:g} would leave less than "
+                        f"{min_free_cap:g} ({eff_floor:.0%} of {cap:g}) free",
+                    )
                 raise InvariantViolation("I-3", f"insufficient remaining capacity on {resource!r}")
             self._counter += 1
             lid = f"lease-{self._counter:04d}"
@@ -801,6 +870,12 @@ class LeaseRegistry:
                 for a in sorted(agents):
                     if self.held_by(res, a) > cap * self.max_share + 1e-12:
                         problems.append(f"{a} exceeds quota on {res}")
+                eff_floor = self.effective_min_free_share(res)
+                if eff_floor > 0.0 and self.total_held(res) > cap * (1.0 - eff_floor) + 1e-12:
+                    problems.append(
+                        f"global free-capacity floor violated on {res} "
+                        f"(held {self.total_held(res):g} > max_joint {cap * (1.0 - eff_floor):g})"
+                    )
                 for l in self.leases.values():
                     if (
                         l.resource == res
@@ -1141,11 +1216,51 @@ class BudgetLedger:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_budget_scope_ts ON budget_usage(scope_kind, scope_id, ts)"
             )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS irreversible_usage (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scope TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
+                    root_token_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    amount TEXT NOT NULL,
+                    ts REAL NOT NULL,
+                    tx_id TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_irrev_usage_scope ON irreversible_usage(scope, id)"
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS stock_replenishments (
+                    scope TEXT NOT NULL,
+                    seq INTEGER NOT NULL,
+                    replenishment_id TEXT NOT NULL UNIQUE,
+                    authority_id TEXT NOT NULL,
+                    authority_pubkey_hex TEXT NOT NULL,
+                    add_calls INTEGER NOT NULL,
+                    add_amount TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    issued_at INTEGER NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    prev_hash TEXT NOT NULL,
+                    record_hash TEXT NOT NULL,
+                    signature_hex TEXT NOT NULL,
+                    record_json TEXT NOT NULL,
+                    PRIMARY KEY (scope, seq)
+                )
+                """
+            )
             self._conn.commit()
         self._principal_budgets: dict[str, BudgetPolicy] = {}
         self._lineage_budgets: dict[str, BudgetPolicy] = {}
         self._default_principal_budget: BudgetPolicy | None = None
         self._default_lineage_budget: BudgetPolicy | None = None
+        self._stock_policies: dict[str, Any] = {}
+        self._stock_authorities: dict[str, str] = {}
 
     def close(self) -> None:
         with self._lock:
@@ -1254,6 +1369,302 @@ class BudgetLedger:
                 ),
             )
             self._conn.commit()
+
+    # -- Durable irreversible-action stock cap (does not reset on window rollover) --
+
+    def register_stock_authority(self, authority_id: str, pubkey_hex: str) -> None:
+        if not authority_id or not isinstance(authority_id, str):
+            raise ValueError("authority_id must be a non-empty string")
+        raw = bytes.fromhex(pubkey_hex)
+        if len(raw) != 32:
+            raise ValueError("authority pubkey_hex must decode to 32 bytes")
+        with self._lock:
+            self._stock_authorities[authority_id] = raw.hex()
+
+    def set_irreversible_stock(
+        self,
+        policy: Any,
+        *,
+        trusted_authorities: Mapping[str, str] | None = None,
+    ) -> None:
+        with self._lock:
+            self._stock_policies[policy.scope] = policy
+            if trusted_authorities is not None:
+                for aid, pk in trusted_authorities.items():
+                    self.register_stock_authority(aid, pk)
+
+    def _load_usage_records(self, scope: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT scope, principal_id, root_token_id, action, amount, ts, tx_id
+            FROM irreversible_usage
+            WHERE scope = ?
+            ORDER BY id ASC
+            """,
+            (scope,),
+        ).fetchall()
+        return [
+            {
+                "scope": r[0],
+                "principal_id": r[1],
+                "root_token_id": r[2],
+                "action": r[3],
+                "calls": 1,
+                "amount": r[4],
+                "ts": r[5],
+                "tx_id": r[6],
+            }
+            for r in rows
+        ]
+
+    def _load_replenishment_dicts(self, scope: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT record_json, seq, replenishment_id, authority_id, authority_pubkey_hex,
+                   add_calls, add_amount, reason, issued_at, expires_at,
+                   prev_hash, record_hash, signature_hex
+            FROM stock_replenishments
+            WHERE scope = ?
+            ORDER BY seq ASC
+            """,
+            (scope,),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            # Reconstruct from explicit columns so direct SQL tampering of any column is caught.
+            try:
+                parsed = json.loads(r[0])
+                rec_ver = parsed.get("record_version", "1") if isinstance(parsed, dict) else "1"
+            except Exception:
+                rec_ver = "corrupt"
+            out.append(
+                {
+                    "record_version": rec_ver,
+                    "scope": scope,
+                    "seq": r[1],
+                    "replenishment_id": r[2],
+                    "authority_id": r[3],
+                    "authority_pubkey_hex": r[4],
+                    "add_calls": r[5],
+                    "add_amount": r[6],
+                    "reason": r[7],
+                    "issued_at": r[8],
+                    "expires_at": r[9],
+                    "prev_hash": r[10],
+                    "record_hash": r[11],
+                    "signature_hex": r[12],
+                }
+            )
+        return out
+
+    def irreversible_usage_total(self, scope: str = "global") -> tuple[Decimal, int]:
+        """Return total irreversible (amount, calls) across all time (no window cutoff)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT amount FROM irreversible_usage WHERE scope = ?",
+                (scope,),
+            ).fetchall()
+            total = Decimal("0")
+            for (amt_str,) in rows:
+                total += Decimal(amt_str)
+            return total, len(rows)
+
+    def stock_replenishments(self, scope: str = "global") -> list[Any]:
+        from .stock_budget import StockReplenishment
+
+        with self._lock:
+            return [StockReplenishment.from_dict(d) for d in self._load_replenishment_dicts(scope)]
+
+    def stock_head(self, scope: str = "global") -> tuple[int, str]:
+        """Return (next_seq, prev_hash) for signing the next chained replenishment."""
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT seq, record_hash FROM stock_replenishments
+                WHERE scope = ?
+                ORDER BY seq DESC
+                LIMIT 1
+                """,
+                (scope,),
+            ).fetchone()
+            if row is None:
+                return 0, GENESIS_HASH
+            return int(row[0]) + 1, str(row[1])
+
+    def apply_stock_replenishment(
+        self,
+        record: Any,
+        *,
+        now: int | None = None,
+    ) -> Any:
+        """Verify and durably persist a signed human-authority stock replenishment."""
+        from .stock_budget import (
+            StockReplenishment,
+            verify_stock_replenishment,
+        )
+
+        with self._lock:
+            d = record.to_dict() if isinstance(record, StockReplenishment) else dict(record)
+            scope = str(d.get("scope", "global"))
+            existing = self._load_replenishment_dicts(scope)
+
+            # Fail closed if existing persisted chain was tampered with.
+            prev_hash = GENESIS_HASH
+            seen_ids: set[str] = set()
+            for idx, ex in enumerate(existing):
+                ok_ex, errs_ex = verify_stock_replenishment(
+                    ex,
+                    trusted_authorities=self._stock_authorities,
+                    expected_seq=idx,
+                    expected_prev_hash=prev_hash,
+                    seen_ids=seen_ids,
+                    expected_scope=scope,
+                    now=None,
+                )
+                if not ok_ex:
+                    raise InvariantViolation(
+                        "stock_budget",
+                        f"persisted replenishment chain invalid at seq {idx}: {'; '.join(errs_ex)}",
+                    )
+                seen_ids.add(ex["replenishment_id"])
+                prev_hash = ex["record_hash"]
+
+            # Also check global replenishment_id uniqueness across all scopes (replay prevention).
+            all_ids = {
+                row[0]
+                for row in self._conn.execute(
+                    "SELECT replenishment_id FROM stock_replenishments"
+                ).fetchall()
+            }
+            seen_ids.update(all_ids)
+
+            t_now = int(self._clock()) if now is None else int(now)
+            ok, errs = verify_stock_replenishment(
+                d,
+                trusted_authorities=self._stock_authorities,
+                expected_seq=len(existing),
+                expected_prev_hash=prev_hash,
+                seen_ids=seen_ids,
+                expected_scope=scope,
+                now=t_now,
+            )
+            if not ok:
+                raise InvariantViolation("stock_budget", "; ".join(errs))
+
+            rec = StockReplenishment.from_dict(d)
+            self._conn.execute(
+                """
+                INSERT INTO stock_replenishments (
+                    scope, seq, replenishment_id, authority_id, authority_pubkey_hex,
+                    add_calls, add_amount, reason, issued_at, expires_at,
+                    prev_hash, record_hash, signature_hex, record_json
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec.scope,
+                    rec.seq,
+                    rec.replenishment_id,
+                    rec.authority_id,
+                    rec.authority_pubkey_hex,
+                    rec.add_calls,
+                    rec.add_amount,
+                    rec.reason,
+                    rec.issued_at,
+                    rec.expires_at,
+                    rec.prev_hash,
+                    rec.record_hash,
+                    rec.signature_hex,
+                    canonical_json(rec.to_dict()),
+                ),
+            )
+            self._conn.commit()
+            return rec
+
+    def check_irreversible_stock(
+        self,
+        amount: Decimal,
+        *,
+        calls: int = 1,
+        scope: str = "global",
+    ) -> list[str]:
+        """Check durable irreversible stock cap and verify persisted replenishment chain."""
+        from .stock_budget import verify_stock_ledger
+
+        with self._lock:
+            pol = self._stock_policies.get(scope)
+            if pol is None:
+                return []
+            usage = self._load_usage_records(scope)
+            repls = self._load_replenishment_dicts(scope)
+            ok, errs = verify_stock_ledger(
+                initial_max_calls=pol.max_irreversible_calls,
+                initial_max_amount=pol.max_irreversible_amount,
+                scope=scope,
+                usage_records=usage,
+                replenishments=repls,
+                trusted_authorities=self._stock_authorities,
+                proposed_calls=calls,
+                proposed_amount=amount,
+                check_expiry_at=None,
+            )
+            return [] if ok else errs
+
+    def record_irreversible(
+        self,
+        principal_id: str,
+        root_token_id: str,
+        action: str,
+        amount: Decimal,
+        tx_id: str,
+        *,
+        now: float | None = None,
+        scope: str = "global",
+    ) -> None:
+        with self._lock:
+            t_now = self._clock() if now is None else float(now)
+            amt_str = format(amount, "f")
+            self._conn.execute(
+                """
+                INSERT INTO irreversible_usage (
+                    scope, principal_id, root_token_id, action, amount, ts, tx_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (scope, principal_id, root_token_id, action, amt_str, t_now, tx_id),
+            )
+            self._conn.commit()
+
+    def export_stock_state(
+        self,
+        scope: str = "global",
+        *,
+        proposed_calls: int = 0,
+        proposed_amount: Decimal = Decimal("0"),
+        check_expiry_at: int | None = None,
+    ) -> dict[str, Any]:
+        """Export durable stock state in the exact JSON schema accepted by `tcb-rs`."""
+        with self._lock:
+            pol = self._stock_policies.get(scope)
+            if pol is None:
+                raise KeyError(f"no irreversible stock policy configured for scope {scope!r}")
+            payload: dict[str, Any] = {
+                "scope": scope,
+                "initial_max_calls": pol.max_irreversible_calls,
+                "initial_max_amount": (
+                    format(pol.max_irreversible_amount, "f")
+                    if pol.max_irreversible_amount is not None
+                    else None
+                ),
+                "usage_records": self._load_usage_records(scope),
+                "replenishments": self._load_replenishment_dicts(scope),
+                "trusted_authorities": dict(self._stock_authorities),
+                "proposed_calls": proposed_calls,
+                "proposed_amount": format(proposed_amount, "f"),
+            }
+            if check_expiry_at is not None:
+                payload["check_expiry_at"] = int(check_expiry_at)
+            return payload
 
 
 # ---------------------------------------------------------------------------
@@ -1553,6 +1964,7 @@ class VerboundKernel(TransactionalEngine):
         policy_authority_key: bytes | None = None,
         policy_author: str = "root",
         budget_clock_fn: Callable[[], float] | None = None,
+        lease_min_free_share: float = 0.0,
     ) -> None:
         self.state = state or WorldState()
         self.ledger = CausalLedger(db_path=db_path, signing_key=signing_key)
@@ -1598,6 +2010,7 @@ class VerboundKernel(TransactionalEngine):
             self.ledger,
             self.state.root,
             self.verifier.verify_principal,
+            min_free_share=lease_min_free_share,
         )
 
     def close(self) -> None:
@@ -1622,6 +2035,54 @@ class VerboundKernel(TransactionalEngine):
     ) -> ApprovalToken:
         with self._lock:
             return self.verifier.mint_approval(approver, action, args, state_root=state_root)
+
+    def apply_stock_replenishment(
+        self,
+        record: Any,
+        *,
+        now: int | None = None,
+    ) -> Any:
+        """Verify, durably persist, and audit-log a signed human-authority stock replenishment."""
+        with self._lock:
+            root = self.state.root()
+            auth_id = (
+                getattr(record, "authority_id", None)
+                or (record.get("authority_id") if isinstance(record, Mapping) else None)
+                or "unknown"
+            )
+            try:
+                rec = self.budgets.apply_stock_replenishment(record, now=now)
+            except InvariantViolation as exc:
+                self.ledger.append(
+                    tx_id="-",
+                    kind="stock_replenishment_rejected",
+                    agent_id=str(auth_id),
+                    action="apply_stock_replenishment",
+                    proof_digest=None,
+                    state_before=root,
+                    state_after=root,
+                    counterfactual={"applied": False},
+                    detail={"reason": exc.reason},
+                )
+                raise
+            self.ledger.append(
+                tx_id=f"repl-{rec.seq}",
+                kind="stock_replenishment",
+                agent_id=rec.authority_id,
+                action="apply_stock_replenishment",
+                proof_digest=None,
+                state_before=root,
+                state_after=root,
+                counterfactual={"applied": True, "seq": rec.seq},
+                detail={
+                    "replenishment_id": rec.replenishment_id,
+                    "scope": rec.scope,
+                    "add_calls": rec.add_calls,
+                    "add_amount": rec.add_amount,
+                    "record_hash": rec.record_hash,
+                },
+            )
+            return rec
 
     def apply_policy_update(
         self,
@@ -1788,6 +2249,27 @@ class VerboundKernel(TransactionalEngine):
                 )
                 raise ExecutionRejected(budget_bad)
 
+            # Durable irreversible-action stock cap (never resets on sliding-window rollover)
+            if spec.effect_class == EffectClass.IRREVERSIBLE:
+                stock_bad = self.budgets.check_irreversible_stock(spend_amount)
+                if stock_bad:
+                    root = self.state.root()
+                    self.ledger.append(
+                        tx_id=tx_id or "-",
+                        kind="rejected",
+                        agent_id=proof.agent_id,
+                        action=proof.action,
+                        proof_digest=proof.digest(),
+                        state_before=root,
+                        state_after=root,
+                        counterfactual={"executed": False},
+                        detail={
+                            "stage": "irreversible_stock_check",
+                            "violations": stock_bad,
+                        },
+                    )
+                    raise ExecutionRejected(stock_bad)
+
             # I-2: IRREVERSIBLE actions require dual-principal approval bound to exact args & state root.
             if spec.effect_class == EffectClass.IRREVERSIBLE:
                 apr_bad = self.verifier.verify_and_consume_approval(approval, proof)
@@ -1827,6 +2309,10 @@ class VerboundKernel(TransactionalEngine):
             self.state.version += 1
             self.verifier.consume(proof)
             self.budgets.record(proof.agent_id, root_cap_id, proof.action, spend_amount, tx_id)
+            if spec.effect_class == EffectClass.IRREVERSIBLE:
+                self.budgets.record_irreversible(
+                    proof.agent_id, root_cap_id, proof.action, spend_amount, tx_id
+                )
             self._saga_steps.append(
                 _SagaStep(
                     tx_id=tx_id,

@@ -524,4 +524,67 @@ mod tests {
         assert!(v.errors.iter().any(|e| e.contains("unsupported cert_version")));
         assert!(v.errors.iter().any(|e| e.contains("expires_at precedes issued_at")));
     }
+
+    // ---------------- Durable irreversible stock cap ----------------
+
+    #[test]
+    fn decimal_checked_add_nonneg_is_exact() {
+        use crate::json::{Decimal, Num};
+        let d = |s: &str| match Num::parse(s).unwrap() {
+            Num::Finite(x) => x,
+            _ => panic!("not finite"),
+        };
+        let sum = d("100.25").checked_add_nonneg(&d("0.75")).unwrap();
+        assert_eq!(sum.cmp_value(&d("101")), std::cmp::Ordering::Equal);
+        let sum2 = d("999.999").checked_add_nonneg(&d("0.001")).unwrap();
+        assert_eq!(sum2.cmp_value(&d("1000")), std::cmp::Ordering::Equal);
+        let sum3 = Decimal::zero().checked_add_nonneg(&d("42.5")).unwrap();
+        assert_eq!(sum3.cmp_value(&d("42.5")), std::cmp::Ordering::Equal);
+        assert!(d("-1").checked_add_nonneg(&d("1")).is_none());
+    }
+
+    #[test]
+    fn stock_ledger_enforces_lifetime_cap_without_window_reset() {
+        let req = p(r#"{
+            "scope": "global",
+            "initial_max_calls": 2,
+            "initial_max_amount": "500.00",
+            "usage_records": [
+                {"scope": "global", "calls": 1, "amount": "200.00", "ts": 1000.0},
+                {"scope": "global", "calls": 1, "amount": "200.00", "ts": 2000.0}
+            ],
+            "replenishments": [],
+            "trusted_authorities": {},
+            "proposed_calls": 1,
+            "proposed_amount": "50.00"
+        }"#);
+        let v = crate::verifier::verify_stock_ledger(&req);
+        assert!(!v.ok(), "exhausted lifetime stock must block even for old timestamps");
+        assert!(v.errors.iter().any(|e| e.contains("exhausted")), "{:?}", v.errors);
+    }
+
+    #[test]
+    fn stock_replenishment_rejects_unsigned_non_canonical_and_unpinned() {
+        let rec = p(r#"{
+            "record_version": "1",
+            "seq": 0,
+            "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "replenishment_id": "repl-bad",
+            "scope": "global",
+            "authority_id": "human-alice",
+            "authority_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "add_calls": 5,
+            "add_amount": "1000.00",
+            "reason": "test",
+            "issued_at": 1000,
+            "expires_at": 2000,
+            "record_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "signature_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }"#);
+        let ctx = crate::verifier::StockReplenishmentContext::default();
+        let v = crate::verifier::verify_stock_replenishment(&rec, &ctx);
+        assert!(!v.ok());
+        assert!(v.errors.iter().any(|e| e.contains("no trusted human authorities")), "{:?}", v.errors);
+        assert!(v.errors.iter().any(|e| e.contains("strict check")), "{:?}", v.errors);
+    }
 }

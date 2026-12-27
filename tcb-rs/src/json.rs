@@ -216,6 +216,73 @@ impl Decimal {
         }
         Some(out)
     }
+
+    pub fn zero() -> Decimal {
+        Decimal { neg: false, digits: String::new(), exp: 0 }
+    }
+
+    /// Exact addition of two non-negative finite decimals.
+    /// Returns None if either operand is negative or exponent alignment exceeds bounds.
+    pub fn checked_add_nonneg(&self, other: &Decimal) -> Option<Decimal> {
+        if (self.neg && !self.is_zero()) || (other.neg && !other.is_zero()) {
+            return None;
+        }
+        if self.is_zero() {
+            return Some(other.clone());
+        }
+        if other.is_zero() {
+            return Some(self.clone());
+        }
+        let min_exp = self.exp.min(other.exp);
+        let shift_a = self.exp.checked_sub(min_exp)?;
+        let shift_b = other.exp.checked_sub(min_exp)?;
+        if shift_a > 10_000 || shift_b > 10_000 {
+            return None;
+        }
+        let len_a = self.digits.len() + shift_a as usize;
+        let len_b = other.digits.len() + shift_b as usize;
+        let max_len = len_a.max(len_b);
+        let ab = self.digits.as_bytes();
+        let bb = other.digits.as_bytes();
+        let mut rev = Vec::with_capacity(max_len + 1);
+        let mut carry: u8 = 0;
+        for pos in 0..max_len {
+            let da = if pos < shift_a as usize {
+                0
+            } else {
+                let idx_from_right = pos - shift_a as usize;
+                if idx_from_right < ab.len() { ab[ab.len() - 1 - idx_from_right] - b'0' } else { 0 }
+            };
+            let db = if pos < shift_b as usize {
+                0
+            } else {
+                let idx_from_right = pos - shift_b as usize;
+                if idx_from_right < bb.len() { bb[bb.len() - 1 - idx_from_right] - b'0' } else { 0 }
+            };
+            let s = da + db + carry;
+            rev.push(b'0' + (s % 10));
+            carry = s / 10;
+        }
+        if carry > 0 {
+            rev.push(b'0' + carry);
+        }
+        rev.reverse();
+        let mut exp = min_exp;
+        let mut end = rev.len();
+        while end > 0 && rev[end - 1] == b'0' {
+            end -= 1;
+            exp = exp.checked_add(1)?;
+        }
+        let mut start = 0;
+        while start < end && rev[start] == b'0' {
+            start += 1;
+        }
+        if start == end {
+            return Some(Decimal::zero());
+        }
+        let digits = String::from_utf8(rev[start..end].to_vec()).ok()?;
+        Some(Decimal { neg: false, digits, exp })
+    }
 }
 
 /// Numeric value used for comparisons (capability max_amount, policy amounts).

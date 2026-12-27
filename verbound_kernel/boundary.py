@@ -138,8 +138,17 @@ class BoundaryServer:
             cred = k.register_principal(str(params["principal_id"]))
             return _cred_to_dict(cred)
         if method == "register_lease_resource":
-            k.leases.register_resource(str(params["resource"]), float(params["capacity"]))
-            return {"resource": params["resource"], "capacity": float(params["capacity"])}
+            mfs = float(params["min_free_share"]) if params.get("min_free_share") is not None else None
+            k.leases.register_resource(
+                str(params["resource"]),
+                float(params["capacity"]),
+                min_free_share=mfs,
+            )
+            return {
+                "resource": params["resource"],
+                "capacity": float(params["capacity"]),
+                "min_free_share": k.leases.effective_min_free_share(str(params["resource"])),
+            }
         if method == "acquire_lease":
             cred = _cred_from_dict(params["principal"])
             lease = k.leases.acquire(

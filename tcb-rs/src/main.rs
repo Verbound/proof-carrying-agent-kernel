@@ -19,7 +19,8 @@ use verbound_tcb::crypto::hex_decode;
 use verbound_tcb::json::{json_quote, parse, JsonValue};
 use verbound_tcb::verifier::{
     verify_action_proof, verify_capability_chain, verify_ed25519_certificate, verify_ledger_chain,
-    verify_policy_lineage, CapabilityContext, CertificateContext, ProofContext, Verdict,
+    verify_policy_lineage, verify_stock_ledger, CapabilityContext, CertificateContext,
+    ProofContext, Verdict,
 };
 
 fn key_from(req: &JsonValue, base: &str) -> Result<Option<Vec<u8>>, String> {
@@ -150,6 +151,7 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
             };
             Ok(verify_ed25519_certificate(cert, proof, anchors.as_deref(), &ctx))
         }
+        "verify_stock_ledger" => Ok(verify_stock_ledger(req)),
         other => Err(format!("unknown op {:?}", other)),
     }
 }

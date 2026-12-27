@@ -95,7 +95,7 @@ class MockMCPToolServer:
                 "result": {
                     "protocolVersion": MCP_PROTOCOL_VERSION,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "verbound-mock-mcp-server", "version": "0.3.0"},
+                    "serverInfo": {"name": "verbound-mock-mcp-server", "version": "0.4.0"},
                 },
             }
 
@@ -456,7 +456,7 @@ class MCPProxyServer:
             if method == "initialize":
                 resp = self.upstream.request("initialize", params)
                 if "result" in resp:
-                    resp["result"]["verboundProxy"] = {"version": "0.3.0", "enforced": True}
+                    resp["result"]["verboundProxy"] = {"version": "0.4.0", "enforced": True}
                 resp["id"] = req_id
                 return resp
 

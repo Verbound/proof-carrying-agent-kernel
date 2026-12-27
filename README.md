@@ -1,9 +1,9 @@
 # Verbound — Proof-Carrying Agent Kernel (PCAK)
 
 **Author:** Alexander Scott Lee  
-**Status:** v0.3.0 reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, using `ed25519-dalek`) + machine-checked Lean 4 core specification (`spec-lean/`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
+**Status:** v0.4.0 reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, using `ed25519-dalek`) + machine-checked Lean 4 core specification (`spec-lean/`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
 
-A standalone Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. The v0.2 core (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) is zero-dependency (Python stdlib only), while the v0.3 portable Ed25519 action certificate path (`certificates.py`) depends on the `cryptography` package (declared in `requirements.txt`). It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
+A standalone Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. The v0.2 core (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) is zero-dependency (Python stdlib only), while the Ed25519 action certificate and signed irreversible-stock replenishment paths (`certificates.py`, `stock_budget.py`) depend on the `cryptography` package (declared in `requirements.txt`). It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
 
 **v0.2 adds four inspectable engineering capabilities:**
 
@@ -19,16 +19,22 @@ A standalone Python 3 reference implementation of the **Verbound Proof-Carrying 
 2. **Machine-Checked Lean 4 Core Specification (`spec-lean/`):** Formal Lean 4 (`v4.37.1`, zero external Lean dependencies, zero `sorry`, zero custom axioms) proofs of Layer 1 capability attenuation / transitive non-escalation, structural-to-semantic policy refinement soundness and `PolicyAnchorChain` monotonic non-relaxation (I-4), and the combined boundary execution invariant. *Scope note:* this is a machine-checked specification model of the core invariants, not a formal proof of the Rust or Python implementation binaries; the Lean capability model also omits `single_use` and privileged-argument refinement, so it is narrower than the runtime implementation checks.
 3. **Prototype CLI (`verbound wrap` & `verbound verify-cert`):** Prototype stdio MCP wrapper (`python3 -m verbound_kernel wrap -- <child_mcp_cmd ...>` and `./bin/verbound`) that launches the stdio JSON-RPC 2.0 MCP proxy around a child stdio MCP server process using the built-in demo policy (unmodified `tools/call` requests without `_verbound.agent_id` and `_verbound.capability` metadata are rejected; custom policy-file loading remains on the roadmap), plus `verify-cert` for offline certificate verification in Python or Rust.
 
-### Reproduce v0.3.0 Verification
+**v0.4.0 adds three engineering capabilities:**
+
+1. **Durable Irreversible-Action Stock Cap (`verbound_kernel/stock_budget.py`, `BudgetLedger`, `VerboundKernel`, `tcb-rs`):** `IrreversibleStockPolicy` enforces a lifetime call and/or amount stock ceiling for `EffectClass.IRREVERSIBLE` actions persisted in SQLite WAL (`irreversible_usage`). Unlike `BudgetPolicy`, irreversible stock does not reset when a sliding window rolls over. Stock can only be replenished via a hash-chained, Ed25519-signed `StockReplenishment` record (`HumanAuthoritySigner`, persisted in `stock_replenishments`) pinned to `trusted_authorities`. Both Python and `tcb-rs` (`verify_stock_ledger` op, with 16 committed cross-language parity vectors in `tcb-rs/tests/stock_parity_vectors.json`) fail closed on unsigned, unpinned, untrusted, replayed, expired, or tampered replenishments.
+2. **Global Free-Capacity Floor in `LeaseRegistry` (`verbound_kernel/causal.py`):** An optional `min_free_share` floor (configured registry-wide via `VerboundKernel(..., lease_min_free_share=...)` or per resource via `register_resource(..., min_free_share=...)`) blocks legitimately registered principals from jointly enclosing shared capacity beyond `1 - min_free_share`, even when each principal stays below its individual `max_share`. Capacity returns on lease release and expiry, and `PrincipalCredential` Sybil checks remain enforced.
+3. **Cross-Check Regression Suite (`verbound_kernel/test_v04.py`):** 13 regression tests exercising interactions across durable stock caps, sliding-window rollover timing, lease-floor coalition blocking, Ed25519 action certificates (Python and Rust), and the stdio MCP proxy path.
+
+### Reproduce v0.4.0 Verification
 
 ```bash
-# 1. Python kernel, certificate, and CLI tests (89 tests)
-python3 -m unittest verbound_kernel.test_kernel verbound_kernel.test_certificates verbound_kernel.test_cli
+# 1. Python kernel, certificate, CLI, and v0.4 tests (102 tests)
+python3 -W error::ResourceWarning -m unittest discover
 
 # 2. Comparative security benchmark (8/8 scenarios)
 python3 -m verbound_kernel.benchmark
 
-# 3. Rust verifier tests (22 unit tests + 41 v0.2 parity vectors + 17 Ed25519 parity vectors)
+# 3. Rust verifier tests (25 unit tests + 41 v0.2 + 17 Ed25519 + 16 stock-ledger parity vectors)
 cd tcb-rs && cargo test --offline
 
 # 4. Lean 4 machine-checked core specification (requires elan / Lean 4.37.1)
@@ -133,12 +139,14 @@ Scenario 1 is intentionally included to show where static policy gateways alread
 - `verbound_kernel/benchmark.py` — 8-scenario 3-way benchmark runner.
 - `verbound_kernel/certificates.py` — v0.3 portable Ed25519 action certificate issuer and verifier (using Python `cryptography`).
 - `verbound_kernel/cli.py` & `bin/verbound` — v0.3 prototype `verbound wrap` stdio MCP wrapper CLI (built-in demo policy; requires `_verbound` metadata on `tools/call`) and `verbound verify-cert` offline certificate verifier CLI.
-- `verbound_kernel/test_kernel.py` — 83-test core kernel unit, concurrency, persistence, symbolic-proof, subprocess IPC, budget, policy-lineage, MCP proxy, and v0.2 cross-language parity test suite (part of the 89-test Python suite).
+- `verbound_kernel/stock_budget.py` — v0.4 durable irreversible-action stock policy (`IrreversibleStockPolicy`), hash-chained Ed25519-signed human-authority replenishments (`StockReplenishment`, `HumanAuthoritySigner`), and Python/Rust verification helpers (using Python `cryptography`).
+- `verbound_kernel/test_kernel.py` — 83-test core kernel unit, concurrency, persistence, symbolic-proof, subprocess IPC, budget, policy-lineage, MCP proxy, and v0.2 cross-language parity test suite (part of the 102-test Python suite).
 - `verbound_kernel/test_certificates.py` — 4-test portable Ed25519 action certificate and cross-language parity test suite.
 - `verbound_kernel/test_cli.py` — 2-test `verbound wrap` and `verbound verify-cert` CLI test suite.
-- `tcb-rs/` — Rust Layer 1 verifier library and stdio JSON CLI (`verbound-tcb`): `std`-only for the v0.2 capability/proof/ledger/lineage checks, plus `ed25519-dalek` (`default-features = false`) for v0.3 Ed25519 action certificates; `tcb-rs/tests/parity_vectors.json` (41 v0.2 vectors) and `tcb-rs/tests/cert_parity_vectors.json` (17 Ed25519 vectors) hold the committed Python-minted parity vectors checked by `tcb-rs/tests/parity.rs` and `tcb-rs/tests/cert_parity.rs`.
+- `verbound_kernel/test_v04.py` — 13-test v0.4 suite covering durable irreversible stock caps, signed human-authority replenishments (Python + Rust), global free-capacity lease floors, and cross-check regressions across sliding-window budgets, leases, Ed25519 certificates, and the stdio MCP proxy.
+- `tcb-rs/` — Rust Layer 1 verifier library and stdio JSON CLI (`verbound-tcb`): `std`-only for the v0.2 capability/proof/ledger/lineage checks, plus `ed25519-dalek` (`default-features = false`) for Ed25519 action certificates and signed irreversible-stock replenishments; `tcb-rs/tests/parity_vectors.json` (41 v0.2 vectors), `tcb-rs/tests/cert_parity_vectors.json` (17 Ed25519 certificate vectors), and `tcb-rs/tests/stock_parity_vectors.json` (16 stock-ledger vectors) hold the 74 committed Python-minted parity vectors checked by `parity.rs`, `cert_parity.rs`, and `stock_parity.rs`.
 - `spec-lean/` — Machine-checked Lean 4 core specification (`VerboundSpec/Core.lean`) proving Layer 1 capability attenuation and I-4 policy-lineage non-relaxation (zero external Lean dependencies, zero `sorry`, zero custom axioms; omits `single_use` and privileged-argument refinement).
-- `requirements.txt` — Python dependency declaration (`cryptography`) for the v0.3 Ed25519 certificate path.
+- `requirements.txt` — Python dependency declaration (`cryptography`) for the Ed25519 certificate and signed irreversible-stock replenishment paths.
 - `docs/post-gateway-manifesto.md` — Architecture thesis and roadmap.
 
 ---
@@ -208,9 +216,9 @@ Even after hardening the Python reference and adding the stdio IPC boundary and 
 
 1. **Specification proof vs. implementation proof:** `spec-lean/` provides a machine-checked Lean 4 specification proof of capability non-escalation and policy-lineage non-relaxation (zero `sorry`), and `tcb-rs/` is cross-checked against Python via 58 parity vectors (41 v0.2 + 17 Ed25519). However, there is not yet a Verus/Aeneas formal proof of the Rust verifier binary itself.
 2. **Local SQLite WAL & symmetric internal crypto:** `Ed25519ActionCertificate` provides asymmetric Ed25519 verification (`ed25519-dalek` `verify_strict` / Python `cryptography`) for portable action certificates, while `CausalLedger`, `ActionProof`, and `PolicyAnchorChain` internal seals still use symmetric HMAC-SHA256 (hand-rolled `std` SHA-256/HMAC in `tcb-rs/src/crypto.rs`) persisted in local SQLite WAL without an external transparency log or HSM/KMS key storage.
-3. **Coalition collusion on I-3:** `LeaseRegistry` blocks unauthenticated Sybil string spoofing via `PrincipalCredential`, but two legitimately registered principals coordinating out-of-band can still jointly hold capacity up to the sum of their individual shares.
+3. **Distributed / cross-boundary lease coalitions:** `LeaseRegistry` blocks unauthenticated Sybil string spoofing via `PrincipalCredential` and (in v0.4) enforces an optional global free-capacity floor (`min_free_share`) across all registered principals in a single registry; distributed multi-node lease coordination and identity-federated coalition controls remain on the roadmap.
 4. **No production REST, SQL, or cloud adapters or latency benchmarks yet:** `boundary.py` demonstrates stdio JSON-RPC isolation and `verbound wrap` (`cli.py` + `mcp_proxy.py`) provides a prototype stdio MCP wrapper using the built-in demo policy and requiring `_verbound` metadata on `tools/call`, while production REST, SQL, and cloud IAM adapters, custom policy-file loading in `verbound wrap`, and Rust throughput/latency benchmarks remain on the roadmap.
-5. **Budget and policy-lineage keys and configuration:** budget configuration and capability issuance state are held in memory (usage rows and policy anchors persist in SQLite WAL), cumulative ceilings are evaluated over a sliding window, and ledger/policy-anchor signatures are symmetric HMAC-SHA256 keys held by the boundary rather than asymmetric HSM/KMS-backed signatures.
+5. **Budget and policy-lineage keys and configuration:** budget configuration and capability issuance state are held in memory (usage rows, irreversible stock consumption, signed stock replenishments, and policy anchors persist in SQLite WAL); `BudgetPolicy` cumulative ceilings are evaluated over a sliding window while `IrreversibleStockPolicy` enforces a durable lifetime stock cap for irreversible actions; ledger and policy-anchor signatures remain symmetric HMAC-SHA256 keys held by the boundary rather than asymmetric HSM/KMS-backed signatures.
 
 ---
 

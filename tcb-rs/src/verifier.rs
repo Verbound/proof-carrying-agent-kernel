@@ -1104,3 +1104,498 @@ pub fn verify_ed25519_certificate(
 
     vd
 }
+
+
+// ---------------------------------------------------------------------------
+// Durable irreversible-action stock cap & signed human-authority replenishments
+// ---------------------------------------------------------------------------
+
+const STOCK_DOMAIN_PREFIX: &[u8] = b"verbound:stock-replenishment:v1:";
+
+fn parse_nonneg_decimal_val(v: &JsonValue, field: &str) -> Result<crate::json::Decimal, String> {
+    let parsed = match v {
+        JsonValue::Str(u) => {
+            let s = String::from_utf16_lossy(u);
+            Num::parse(&s)
+        }
+        JsonValue::Int(s) => Num::parse(s),
+        _ => None,
+    };
+    match parsed {
+        Some(Num::Finite(d)) if !d.neg || d.is_zero() => Ok(d),
+        Some(Num::Finite(_)) => Err(format!("{} must be >= 0", field)),
+        _ => Err(format!("{} must be a finite non-negative decimal", field)),
+    }
+}
+
+pub fn stock_record_hash(o: &Obj) -> String {
+    sha256_hex(canonical_of(&without(o, &["record_hash", "signature_hex"])).as_bytes())
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StockReplenishmentContext {
+    pub trusted_authorities: BTreeMap<String, String>,
+    pub expected_seq: Option<i64>,
+    pub expected_prev_hash: Option<String>,
+    pub seen_ids: BTreeSet<String>,
+    pub expected_scope: Option<String>,
+    pub now: Option<i64>,
+}
+
+/// Verify a single Ed25519-signed human-authority stock replenishment record (fail closed).
+pub fn verify_stock_replenishment(
+    record: &JsonValue,
+    ctx: &StockReplenishmentContext,
+) -> Verdict {
+    let mut vd = Verdict::default();
+    if ctx.trusted_authorities.is_empty() {
+        vd.push("no trusted human authorities configured (fail closed)");
+    }
+    let o = match record.as_object() {
+        Some(o) => o,
+        None => {
+            vd.push("replenishment record must be a JSON object");
+            return vd;
+        }
+    };
+
+    let required_str = [
+        "record_version",
+        "prev_hash",
+        "replenishment_id",
+        "scope",
+        "authority_id",
+        "authority_pubkey_hex",
+        "add_amount",
+        "reason",
+        "record_hash",
+        "signature_hex",
+    ];
+    for req in required_str {
+        match get_str(o, req) {
+            Some(s) if !s.is_empty() => {}
+            _ => vd.push(format!("replenishment missing or empty string field {}", req)),
+        }
+    }
+    if let Some(ver) = get_str(o, "record_version") {
+        if ver != "1" {
+            vd.push(format!("unsupported record_version {:?} (expected \"1\")", ver));
+        }
+    }
+
+    let seq = match int_field(o, "seq") {
+        Ok(v) => Some(v),
+        Err(e) => {
+            vd.push(e);
+            None
+        }
+    };
+    if let Some(s) = seq {
+        if s < 0 {
+            vd.push("seq must be >= 0");
+        }
+        if let Some(exp) = ctx.expected_seq {
+            if s != exp {
+                vd.push(format!("seq mismatch: got {}, expected {}", s, exp));
+            }
+        }
+    }
+
+    if let Some(exp_prev) = &ctx.expected_prev_hash {
+        if get_str(o, "prev_hash").as_deref() != Some(exp_prev.as_str()) {
+            vd.push("prev_hash mismatch (broken replenishment chain)");
+        }
+    }
+
+    if let Some(exp_scope) = &ctx.expected_scope {
+        if get_str(o, "scope").as_deref() != Some(exp_scope.as_str()) {
+            vd.push("scope mismatch");
+        }
+    }
+
+    if let Some(rid) = get_str(o, "replenishment_id") {
+        if ctx.seen_ids.contains(&rid) {
+            vd.push(format!("replayed replenishment_id {:?}", rid));
+        }
+    }
+
+    let add_calls = match int_field(o, "add_calls") {
+        Ok(v) if v >= 0 => Some(v),
+        Ok(_) => {
+            vd.push("add_calls must be >= 0");
+            None
+        }
+        Err(e) => {
+            vd.push(e);
+            None
+        }
+    };
+
+    let add_amount = match get(o, "add_amount") {
+        Some(v) => match parse_nonneg_decimal_val(v, "add_amount") {
+            Ok(d) => Some(d),
+            Err(e) => {
+                vd.push(e);
+                None
+            }
+        },
+        None => None,
+    };
+
+    if let (Some(ac), Some(aa)) = (add_calls, &add_amount) {
+        if ac == 0 && aa.is_zero() {
+            vd.push("replenishment must add positive calls or positive amount");
+        }
+    }
+
+    let issued_at = match int_field(o, "issued_at") {
+        Ok(v) => Some(v),
+        Err(e) => {
+            vd.push(e);
+            None
+        }
+    };
+    let expires_at = match int_field(o, "expires_at") {
+        Ok(v) => Some(v),
+        Err(e) => {
+            vd.push(e);
+            None
+        }
+    };
+    if let (Some(iat), Some(exp)) = (issued_at, expires_at) {
+        if exp < iat {
+            vd.push("replenishment expires_at precedes issued_at");
+        }
+        if let Some(now) = ctx.now {
+            if now < iat {
+                vd.push("replenishment is not yet valid (now < issued_at)");
+            }
+            if now > exp {
+                vd.push("replenishment has expired (now > expires_at)");
+            }
+        }
+    }
+
+    let auth_id = get_str(o, "authority_id").unwrap_or_default();
+    let pubkey_hex = get_str(o, "authority_pubkey_hex")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    if !ctx.trusted_authorities.is_empty() {
+        match ctx.trusted_authorities.get(&auth_id) {
+            None => vd.push(format!("authority_id {:?} is not in trusted_authorities", auth_id)),
+            Some(trusted_pk) => {
+                if !mac_eq(&pubkey_hex, &trusted_pk.trim().to_ascii_lowercase()) {
+                    vd.push(format!(
+                        "authority_pubkey_hex does not match pinned key for {:?}",
+                        auth_id
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(stored_hash) = get_str(o, "record_hash") {
+        let expected_hash = stock_record_hash(o);
+        if !mac_eq(&stored_hash, &expected_hash) {
+            vd.push("record_hash mismatch (tampered replenishment record)");
+        }
+    }
+
+    let pk_bytes = match crate::crypto::hex_decode(&pubkey_hex) {
+        Some(b) if b.len() == 32 => Some(b),
+        _ => {
+            vd.push("authority_pubkey_hex must be 32 bytes (64 hex chars)");
+            None
+        }
+    };
+    let sig_hex = get_str(o, "signature_hex").unwrap_or_default();
+    let sig_bytes = match crate::crypto::hex_decode(&sig_hex) {
+        Some(b) if b.len() == 64 => Some(b),
+        _ => {
+            vd.push("signature_hex must be 64 bytes (128 hex chars)");
+            None
+        }
+    };
+
+    if let (Some(pk_b), Some(sig_b)) = (pk_bytes, sig_bytes) {
+        let mut pk_arr = [0u8; 32];
+        pk_arr.copy_from_slice(&pk_b);
+        let mut sig_arr = [0u8; 64];
+        sig_arr.copy_from_slice(&sig_b);
+        match ed25519_dalek::VerifyingKey::from_bytes(&pk_arr) {
+            Err(_) => vd.push("authority_pubkey_hex is not a valid Ed25519 public key"),
+            Ok(vk) => {
+                let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
+                let payload = canonical_of(&without(o, &["signature_hex"]));
+                let mut msg = Vec::with_capacity(STOCK_DOMAIN_PREFIX.len() + payload.len());
+                msg.extend_from_slice(STOCK_DOMAIN_PREFIX);
+                msg.extend_from_slice(payload.as_bytes());
+                if vk.verify_strict(&msg, &sig).is_err() {
+                    vd.push("Ed25519 signature verification failed (strict check)");
+                }
+            }
+        }
+    }
+
+    vd
+}
+
+/// Verify a durable irreversible-action stock ledger payload (JSON object):
+/// - verifies the hash-chained Ed25519-signed human-authority replenishment chain
+/// - sums ALL historical usage_records with no sliding-window cutoff
+/// - enforces effective stock caps against consumed + proposed action
+pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
+    let mut vd = Verdict::default();
+    let o = match req.as_object() {
+        Some(o) => o,
+        None => {
+            vd.push("stock ledger request must be a JSON object");
+            return vd;
+        }
+    };
+
+    let scope = match get_str(o, "scope") {
+        Some(s) if !s.is_empty() => s,
+        _ => {
+            vd.push("scope must be a non-empty string");
+            String::new()
+        }
+    };
+
+    let initial_max_calls: Option<i64> = match get(o, "initial_max_calls") {
+        None | Some(JsonValue::Null) => None,
+        Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+            Ok(v) if v >= 0 => Some(v),
+            _ => {
+                vd.push("initial_max_calls must be a non-negative integer");
+                None
+            }
+        },
+        Some(_) => {
+            vd.push("initial_max_calls must be an integer or null");
+            None
+        }
+    };
+
+    let initial_max_amount: Option<crate::json::Decimal> = match get(o, "initial_max_amount") {
+        None | Some(JsonValue::Null) => None,
+        Some(v) => match parse_nonneg_decimal_val(v, "initial_max_amount") {
+            Ok(d) => Some(d),
+            Err(e) => {
+                vd.push(e);
+                None
+            }
+        },
+    };
+
+    if initial_max_calls.is_none() && initial_max_amount.is_none() {
+        vd.push("at least one of initial_max_calls or initial_max_amount must be set");
+    }
+
+    let proposed_calls: i64 = match get(o, "proposed_calls") {
+        None | Some(JsonValue::Null) => 0,
+        Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+            Ok(v) if v >= 0 => v,
+            _ => {
+                vd.push("proposed_calls must be a non-negative integer");
+                0
+            }
+        },
+        Some(_) => {
+            vd.push("proposed_calls must be a non-negative integer");
+            0
+        }
+    };
+
+    let proposed_amount: crate::json::Decimal = match get(o, "proposed_amount") {
+        None | Some(JsonValue::Null) => crate::json::Decimal::zero(),
+        Some(v) => match parse_nonneg_decimal_val(v, "proposed_amount") {
+            Ok(d) => d,
+            Err(e) => {
+                vd.push(e);
+                crate::json::Decimal::zero()
+            }
+        },
+    };
+
+    let check_expiry_at: Option<i64> = match get(o, "check_expiry_at") {
+        None | Some(JsonValue::Null) => None,
+        Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+            Ok(v) => Some(v),
+            Err(_) => {
+                vd.push("check_expiry_at must be an integer");
+                None
+            }
+        },
+        Some(_) => {
+            vd.push("check_expiry_at must be an integer or null");
+            None
+        }
+    };
+
+    let mut trusted_authorities = BTreeMap::new();
+    match get(o, "trusted_authorities") {
+        None | Some(JsonValue::Null) => {}
+        Some(JsonValue::Object(map)) => {
+            for (k, v) in map {
+                let ks = String::from_utf16_lossy(k);
+                if let Some(vs) = v.as_str() {
+                    trusted_authorities.insert(ks, vs);
+                } else {
+                    vd.push(format!("trusted_authorities[{:?}] must be a hex string", ks));
+                }
+            }
+        }
+        Some(_) => vd.push("trusted_authorities must be an object"),
+    }
+
+    let replenishments = match get(o, "replenishments") {
+        None | Some(JsonValue::Null) => Vec::new(),
+        Some(JsonValue::Array(a)) => a.clone(),
+        Some(_) => {
+            vd.push("replenishments must be an array");
+            Vec::new()
+        }
+    };
+
+    let usage_records = match get(o, "usage_records") {
+        None | Some(JsonValue::Null) => Vec::new(),
+        Some(JsonValue::Array(a)) => a.clone(),
+        Some(_) => {
+            vd.push("usage_records must be an array");
+            Vec::new()
+        }
+    };
+
+    let mut total_repl_calls: i64 = 0;
+    let mut total_repl_amount = crate::json::Decimal::zero();
+    let mut prev_hash = GENESIS_HASH.to_string();
+    let mut seen_ids = BTreeSet::new();
+
+    for (idx, rec) in replenishments.iter().enumerate() {
+        let rctx = StockReplenishmentContext {
+            trusted_authorities: trusted_authorities.clone(),
+            expected_seq: Some(idx as i64),
+            expected_prev_hash: Some(prev_hash.clone()),
+            seen_ids: seen_ids.clone(),
+            expected_scope: if scope.is_empty() { None } else { Some(scope.clone()) },
+            now: check_expiry_at,
+        };
+        let rv = verify_stock_replenishment(rec, &rctx);
+        for e in &rv.errors {
+            vd.push(format!("replenishment {}: {}", idx, e));
+        }
+        if let Some(ro) = rec.as_object() {
+            if let Some(rid) = get_str(ro, "replenishment_id") {
+                if !rid.is_empty() {
+                    seen_ids.insert(rid);
+                }
+            }
+            prev_hash = get_str(ro, "record_hash").unwrap_or_default();
+            if rv.ok() {
+                if let Ok(ac) = int_field(ro, "add_calls") {
+                    match total_repl_calls.checked_add(ac) {
+                        Some(s) => total_repl_calls = s,
+                        None => vd.push("replenished calls overflow"),
+                    }
+                }
+                if let Some(av) = get(ro, "add_amount") {
+                    if let Ok(ad) = parse_nonneg_decimal_val(av, "add_amount") {
+                        match total_repl_amount.checked_add_nonneg(&ad) {
+                            Some(s) => total_repl_amount = s,
+                            None => vd.push("replenished amount arithmetic overflow"),
+                        }
+                    }
+                }
+            }
+        } else {
+            prev_hash = String::new();
+        }
+    }
+
+    // Sum ALL historical usage records (no sliding-window cutoff).
+    let mut consumed_calls: i64 = 0;
+    let mut consumed_amount = crate::json::Decimal::zero();
+    for (idx, u) in usage_records.iter().enumerate() {
+        let uo = match u.as_object() {
+            Some(uo) => uo,
+            None => {
+                vd.push(format!("usage {}: must be an object", idx));
+                continue;
+            }
+        };
+        if let Some(us) = get_str(uo, "scope") {
+            if !scope.is_empty() && us != scope {
+                continue;
+            }
+        }
+        match get(uo, "calls") {
+            None | Some(JsonValue::Null) => match consumed_calls.checked_add(1) {
+                Some(s) => consumed_calls = s,
+                None => vd.push("consumed calls overflow"),
+            },
+            Some(JsonValue::Int(n)) => match n.parse::<i64>() {
+                Ok(c) if c >= 0 => match consumed_calls.checked_add(c) {
+                    Some(s) => consumed_calls = s,
+                    None => vd.push("consumed calls overflow"),
+                },
+                _ => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
+            },
+            Some(_) => vd.push(format!("usage {}: calls must be a non-negative integer", idx)),
+        }
+        if let Some(av) = get(uo, "amount") {
+            match parse_nonneg_decimal_val(av, &format!("usage {} amount", idx)) {
+                Ok(ad) => match consumed_amount.checked_add_nonneg(&ad) {
+                    Some(s) => consumed_amount = s,
+                    None => vd.push("consumed amount arithmetic overflow"),
+                },
+                Err(e) => vd.push(e),
+            }
+        }
+    }
+
+    if let Some(init_c) = initial_max_calls {
+        match init_c.checked_add(total_repl_calls) {
+            None => vd.push("effective stock calls overflow"),
+            Some(eff_c) => {
+                if consumed_calls > eff_c {
+                    vd.push(format!(
+                        "irreversible stock calls already exceeded: consumed {} > effective cap {}",
+                        consumed_calls, eff_c
+                    ));
+                } else {
+                    match consumed_calls.checked_add(proposed_calls) {
+                        None => vd.push("proposed calls overflow"),
+                        Some(proj) if proj > eff_c => vd.push(format!(
+                            "irreversible stock calls exhausted: {} + {} > effective cap {}",
+                            consumed_calls, proposed_calls, eff_c
+                        )),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(init_a) = initial_max_amount {
+        match init_a.checked_add_nonneg(&total_repl_amount) {
+            None => vd.push("effective stock amount overflow"),
+            Some(eff_a) => {
+                if consumed_amount.cmp_value(&eff_a) == std::cmp::Ordering::Greater {
+                    vd.push("irreversible stock amount already exceeded");
+                } else {
+                    match consumed_amount.checked_add_nonneg(&proposed_amount) {
+                        None => vd.push("proposed amount overflow"),
+                        Some(proj) if proj.cmp_value(&eff_a) == std::cmp::Ordering::Greater => {
+                            vd.push("irreversible stock amount exhausted");
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    vd
+}

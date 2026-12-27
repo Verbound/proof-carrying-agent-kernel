@@ -1,0 +1,574 @@
+[
+  {
+    "name": "valid_within_initial_cap",
+    "expected_ok": true,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 2,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "200.00",
+          "ts": 1000.0
+        }
+      ],
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "300.00"
+    }
+  },
+  {
+    "name": "blocked_initial_calls_exhausted",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 2,
+      "initial_max_amount": "1000.00",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1000.0
+        },
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 2000.0
+        }
+      ],
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "50.00"
+    }
+  },
+  {
+    "name": "blocked_initial_amount_exhausted",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 10,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "450.25",
+          "ts": 1000.0
+        }
+      ],
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "49.76"
+    }
+  },
+  {
+    "name": "blocked_old_usage_survives_window_rollover",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 1,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1577836800.0
+        }
+      ],
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "valid_after_signed_replenishment",
+    "expected_ok": true,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 1,
+      "initial_max_amount": "200.00",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "200.00",
+          "ts": 1000.0
+        }
+      ],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "500.00"
+    }
+  },
+  {
+    "name": "valid_two_chained_replenishments",
+    "expected_ok": true,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "300.00",
+          "ts": 1000.0
+        },
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "200.00",
+          "ts": 2000.0
+        }
+      ],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        },
+        {
+          "record_version": "1",
+          "seq": 1,
+          "prev_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "replenishment_id": "repl-vec-0002",
+          "scope": "global",
+          "authority_id": "human-ops-bob",
+          "authority_pubkey_hex": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "add_calls": 1,
+          "add_amount": "250.50",
+          "reason": "Emergency secondary authorization",
+          "issued_at": 1700001000,
+          "expires_at": 1700004600,
+          "record_hash": "33c9434aeaac7dd38656dfb3d07ae1f720c599eb24f2afe1dc08413ba86064c6",
+          "signature_hex": "ec410d0d5478f116779f14fbf7f0a64d7d54fc5dadad336137c8c301121ec05d1297de2bc057349eddb9b78626ef0851cd66662ca325f8d2ba5eb25bd8b2a70c"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "250.50"
+    }
+  },
+  {
+    "name": "reject_unsigned_empty_signature",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": ""
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_non_canonical_signature",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_tampered_add_calls",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 99,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_tampered_add_amount",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "99999.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_replayed_replenishment_id",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        },
+        {
+          "record_version": "1",
+          "seq": 1,
+          "prev_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-ops-bob",
+          "authority_pubkey_hex": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "add_calls": 1,
+          "add_amount": "100.00",
+          "reason": "Duplicate ID replay",
+          "issued_at": 1700001000,
+          "expires_at": 1700004600,
+          "record_hash": "3a6d36e826248bc58ec78df8cbd73d46bb4c617a0d1b0b23028acbe86e986ff6",
+          "signature_hex": "bc38873602c652db5e3a43a17b5caff4125e6a031167bf78cee33b2f5f36390cd050abc18c65a0bc9593bebb21c95283cf237e5782f7eb353523c8ba624e1e02"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_broken_prev_hash_chain",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        },
+        {
+          "record_version": "1",
+          "seq": 1,
+          "prev_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "replenishment_id": "repl-vec-broken",
+          "scope": "global",
+          "authority_id": "human-ops-bob",
+          "authority_pubkey_hex": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "add_calls": 1,
+          "add_amount": "100.00",
+          "reason": "Broken prev_hash",
+          "issued_at": 1700001000,
+          "expires_at": 1700004600,
+          "record_hash": "94ed966a6ef642ede6aedaa3098d6552e0668bccf1b181b09f7dec7fc6c93b4e",
+          "signature_hex": "c09ffb3a5007a189dda991a320da09d27018d857bd9c0b758055a71da87d07f44834138c36c1986d51754a714dfb020a7bc3f6989627270c8ac621c3110a6104"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_untrusted_authority",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-rogue",
+          "scope": "global",
+          "authority_id": "rogue-signer",
+          "authority_pubkey_hex": "332ebe8d27cb7323b3a401c1c13b5dd64bccc0e10ecda1c2b5d11a03779a85e5",
+          "add_calls": 10,
+          "add_amount": "9999.00",
+          "reason": "Unauthorized top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "06b62c0c9528db316c41bd1a6c999d1ca398d214cafe24899d9ed6a9d489a4e9",
+          "signature_hex": "613b8fbd1bc9687048891b1973986fc534bccfefd1c930fb51dfe6e9c5f8c6711d5f38efe036c0b842ad58171769f57aaa7c7487f5ae199c18929745541b3507"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_unpinned_empty_trusted_authorities",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        }
+      ],
+      "trusted_authorities": {},
+      "proposed_calls": 1,
+      "proposed_amount": "10.00"
+    }
+  },
+  {
+    "name": "reject_expired_replenishment_when_checked",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 0,
+      "initial_max_amount": "0",
+      "usage_records": [],
+      "replenishments": [
+        {
+          "record_version": "1",
+          "seq": 0,
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "replenishment_id": "repl-vec-0001",
+          "scope": "global",
+          "authority_id": "human-cfo-alice",
+          "authority_pubkey_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "add_calls": 2,
+          "add_amount": "500.00",
+          "reason": "Q1 irreversible budget top-up",
+          "issued_at": 1700000000,
+          "expires_at": 1700003600,
+          "record_hash": "2c23d5efb264a5cc8ccd165527a9985af2a6ae123d0377f1ac0e1ad1203141d9",
+          "signature_hex": "ae943604250fa3c39545cd7d08ea3420bc4767b526842dd5863709eff2f4002029f81ea24d2cd3a3830b14a6704f4fe295c26cad260639aa25842de6030b7103"
+        }
+      ],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 1,
+      "proposed_amount": "10.00",
+      "check_expiry_at": 1700009999
+    }
+  },
+  {
+    "name": "reject_already_over_consumed_history",
+    "expected_ok": false,
+    "request": {
+      "scope": "global",
+      "initial_max_calls": 1,
+      "initial_max_amount": "500.00",
+      "usage_records": [
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 1000.0
+        },
+        {
+          "scope": "global",
+          "calls": 1,
+          "amount": "100.00",
+          "ts": 2000.0
+        }
+      ],
+      "replenishments": [],
+      "trusted_authorities": {
+        "human-cfo-alice": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "human-ops-bob": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      },
+      "proposed_calls": 0,
+      "proposed_amount": "0"
+    }
+  }
+]

@@ -8,8 +8,9 @@ Out-of-Process JSON-RPC Boundary (`verbound_kernel.boundary`),
 and Stdio MCP Proxy (`verbound_kernel.mcp_proxy`).
 
 Core v0.2 modules (capabilities, causal, boundary, mcp_proxy) use the Python 3
-standard library only; the v0.3 Ed25519 certificate path (certificates, cli)
-requires the `cryptography` package (see requirements.txt).
+standard library only; the Ed25519 certificate and signed stock-replenishment
+paths (certificates, stock_budget, cli) require the `cryptography` package
+(see requirements.txt).
 """
 from .capabilities import (
     ActionProof,
@@ -62,7 +63,7 @@ from .mcp_proxy import (
     MockMCPToolServer,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     "ActionProof",
     "ActionRequest",
@@ -115,3 +116,24 @@ from .certificates import (
     verify_certificate_with_rust,
     verify_ed25519_certificate,
 )
+from .stock_budget import (
+    HumanAuthoritySigner,
+    IrreversibleStockPolicy,
+    StockReplenishment,
+    verify_stock_ledger,
+    verify_stock_replenishment,
+    verify_stock_with_rust,
+)
+
+__all__ += [
+    "Ed25519ActionCertificate",
+    "Ed25519CertificateIssuer",
+    "verify_certificate_with_rust",
+    "verify_ed25519_certificate",
+    "HumanAuthoritySigner",
+    "IrreversibleStockPolicy",
+    "StockReplenishment",
+    "verify_stock_ledger",
+    "verify_stock_replenishment",
+    "verify_stock_with_rust",
+]
