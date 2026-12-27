@@ -13,7 +13,7 @@ pub mod verifier;
 #[cfg(test)]
 mod tests {
     use crate::crypto::*;
-    use crate::json::{parse, python_float_repr, JsonValue};
+    use crate::json::{parse, python_float_repr, u16_from_str, JsonValue};
     use crate::verifier::*;
     use std::collections::BTreeSet;
 
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn capability_chain_valid_delegation_accepted() {
         let caps = vec![p(PARENT), p(CHILD)];
-        let v = verify_capability_chain(&caps, Some("cap-dfc13162970c2aa9"), &ctx());
+        let v = verify_capability_chain(&caps, Some(&u16_from_str("cap-dfc13162970c2aa9")), &ctx());
         assert!(v.ok(), "{:?}", v.errors);
         let v = verify_capability_chain(&caps, None, &ctx());
         assert!(v.ok(), "{:?}", v.errors);
@@ -212,7 +212,7 @@ mod tests {
         let mut child = p(CHILD);
         set_field(&mut child, "max_amount", JsonValue::Str("80".encode_utf16().collect()), true);
         let caps = vec![p(PARENT), child];
-        let v = verify_capability_chain(&caps, Some("cap-dfc13162970c2aa9"), &ctx());
+        let v = verify_capability_chain(&caps, Some(&u16_from_str("cap-dfc13162970c2aa9")), &ctx());
         assert!(!v.ok());
         assert!(v.errors.iter().any(|e| e.contains("max_amount")), "{:?}", v.errors);
 
@@ -242,14 +242,14 @@ mod tests {
 
         // Ancestor revoked.
         let mut c = ctx();
-        c.revoked.insert("cap-c141ec5e59831eb4".into());
-        let v = verify_capability_chain(&[p(PARENT), p(CHILD)], Some("cap-dfc13162970c2aa9"), &c);
+        c.revoked.insert(u16_from_str("cap-c141ec5e59831eb4"));
+        let v = verify_capability_chain(&[p(PARENT), p(CHILD)], Some(&u16_from_str("cap-dfc13162970c2aa9")), &c);
         assert!(v.errors.iter().any(|e| e.contains("ancestor capability cap-c141ec5e59831eb4 has been revoked")), "{:?}", v.errors);
 
         // Consumed leaf.
         let mut c = ctx();
-        c.consumed.insert("cap-dfc13162970c2aa9".into());
-        let v = verify_capability_chain(&[p(PARENT), p(CHILD)], Some("cap-dfc13162970c2aa9"), &c);
+        c.consumed.insert(u16_from_str("cap-dfc13162970c2aa9"));
+        let v = verify_capability_chain(&[p(PARENT), p(CHILD)], Some(&u16_from_str("cap-dfc13162970c2aa9")), &c);
         assert!(v.errors.iter().any(|e| e == "capability has already been consumed"), "{:?}", v.errors);
 
         // Expiry on parent.
@@ -257,7 +257,7 @@ mod tests {
         set_field(&mut parent, "expires_at", JsonValue::Int("5".into()), true);
         let mut c = ctx();
         c.now = 6;
-        let v = verify_capability_chain(&[parent.clone(), p(CHILD)], Some("cap-dfc13162970c2aa9"), &c);
+        let v = verify_capability_chain(&[parent.clone(), p(CHILD)], Some(&u16_from_str("cap-dfc13162970c2aa9")), &c);
         assert!(v.errors.iter().any(|e| e.contains("expired at tick 5")), "{:?}", v.errors);
         // Child has no expiry while parent expires at 5 -> exceeds parent.
         assert!(v.errors.iter().any(|e| e.contains("expires_at (None) exceeds parent")), "{:?}", v.errors);
@@ -274,6 +274,83 @@ mod tests {
         let _ = resign_cap;
     }
 
+    #[test]
+    fn utf16_surrogate_revocation_does_not_false_reject() {
+        // Regression test for lossy UTF-16 identity defect (false rejection),
+        // run with no verifier_secret_hex (secret: None).
+        let cap_d800 = p(
+            r#"{"token_id":"cap-SURR\ud800","parent_token_id":null,"holder":"agent","actions":["transfer"],"resources":["acct:a"],"recipients":["acct:b"],"max_amount":"100","expires_at":null,"single_use":false}"#,
+        );
+        let leaf_d800 = p(r#""cap-SURR\ud800""#).as_u16().unwrap().to_vec();
+        let rev_fffd = p(r#""cap-SURR\ufffd""#).as_u16().unwrap().to_vec();
+        let rev_d801 = p(r#""cap-SURR\ud801""#).as_u16().unwrap().to_vec();
+
+        // Revoking the \ufffd look-alike must NOT revoke the \ud800 token.
+        let mut c = CapabilityContext::default();
+        c.revoked.insert(rev_fffd);
+        let v = verify_capability_chain(&[cap_d800.clone()], Some(&leaf_d800), &c);
+        assert!(v.ok(), "expected \\ud800 token not revoked by \\ufffd entry: {:?}", v.errors);
+
+        // Revoking a different unpaired surrogate (\ud801) must NOT revoke \ud800.
+        let mut c = CapabilityContext::default();
+        c.revoked.insert(rev_d801);
+        let v = verify_capability_chain(&[cap_d800.clone()], Some(&leaf_d800), &c);
+        assert!(v.ok(), "expected \\ud800 token not revoked by \\ud801 entry: {:?}", v.errors);
+
+        // Revoking the exact \ud800 code units MUST revoke the token.
+        let mut c = CapabilityContext::default();
+        c.revoked.insert(leaf_d800.clone());
+        let v = verify_capability_chain(&[cap_d800], Some(&leaf_d800), &c);
+        assert!(!v.ok());
+        assert!(
+            v.errors.iter().any(|e| e == "capability has been revoked"),
+            "{:?}",
+            v.errors
+        );
+    }
+
+    #[test]
+    fn utf16_surrogate_dangling_parent_does_not_false_accept() {
+        // Regression test for lossy UTF-16 identity defect (false acceptance),
+        // run with no verifier_secret_hex (secret: None).
+        let lookalike_fffd = p(
+            r#"{"token_id":"cap-DANGLING\ufffd","parent_token_id":null,"holder":"agent","actions":["transfer"],"resources":["acct:a"],"recipients":["acct:b"],"max_amount":"100","expires_at":null,"single_use":false}"#,
+        );
+        let lookalike_d801 = p(
+            r#"{"token_id":"cap-DANGLING\ud801","parent_token_id":null,"holder":"agent","actions":["transfer"],"resources":["acct:a"],"recipients":["acct:b"],"max_amount":"100","expires_at":null,"single_use":false}"#,
+        );
+        let exact_parent_d800 = p(
+            r#"{"token_id":"cap-DANGLING\ud800","parent_token_id":null,"holder":"agent","actions":["transfer"],"resources":["acct:a"],"recipients":["acct:b"],"max_amount":"100","expires_at":null,"single_use":false}"#,
+        );
+        let child = p(
+            r#"{"token_id":"cap-child-1","parent_token_id":"cap-DANGLING\ud800","holder":"agent","actions":["transfer"],"resources":["acct:a"],"recipients":["acct:b"],"max_amount":"50","expires_at":null,"single_use":false}"#,
+        );
+        let leaf = u16_from_str("cap-child-1");
+        let c = CapabilityContext::default();
+
+        // Dangling \ud800 parent with a \ufffd root look-alike must be rejected as missing parent.
+        let v = verify_capability_chain(&[lookalike_fffd, child.clone()], Some(&leaf), &c);
+        assert!(!v.ok(), "expected dangling \\ud800 parent to be rejected despite \\ufffd look-alike");
+        assert!(
+            v.errors.iter().any(|e| e.contains("missing parent capability")),
+            "{:?}",
+            v.errors
+        );
+
+        // Dangling \ud800 parent with a \ud801 root look-alike must also be rejected as missing parent.
+        let v = verify_capability_chain(&[lookalike_d801, child.clone()], Some(&leaf), &c);
+        assert!(!v.ok(), "expected dangling \\ud800 parent to be rejected despite \\ud801 look-alike");
+        assert!(
+            v.errors.iter().any(|e| e.contains("missing parent capability")),
+            "{:?}",
+            v.errors
+        );
+
+        // Control: exact \ud800 parent link is accepted.
+        let v = verify_capability_chain(&[exact_parent_d800, child], Some(&leaf), &c);
+        assert!(v.ok(), "expected exact \\ud800 parent link to be accepted: {:?}", v.errors);
+    }
+
     // ---------------- proofs ----------------
 
     const PROOF: &str = r#"{"action": "transfer", "agent_id": "agent", "args": {"amount": "10", "recipient": "acct:b", "resource": "acct:a"}, "capability_digest": "007c14c824845f329aa0b2dd511e3ea20a7777666040193c5511439918d0c2a5", "capability_id": "cap-c141ec5e59831eb4", "history_hash": "hist0", "mac": "71a7ab515f04b7873b970df04aad1ae70138cf2b7f06e9176f6b1b45cdcb76f8", "obligations": ["capability_holder_matches", "state_root_fresh", "action_admitted", "provenance_verified:amount", "provenance_verified:recipient", "provenance_verified:resource", "resource_admitted", "recipient_admitted", "amount_within_bounds"], "policy_digest": "0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143", "state_root": "root0"}"#;
@@ -281,9 +358,9 @@ mod tests {
     fn pctx() -> ProofContext {
         ProofContext {
             secret: Some(key(b'k')),
-            policy_digest: Some("0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143".into()),
-            state_root: Some("root0".into()),
-            history_hash: Some("hist0".into()),
+            policy_digest: Some(u16_from_str("0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143")),
+            state_root: Some(u16_from_str("root0")),
+            history_hash: Some(u16_from_str("hist0")),
             caps: ctx(),
         }
     }
@@ -307,17 +384,17 @@ mod tests {
         assert!(v.errors.iter().any(|e| e.starts_with("proof seal invalid")), "{:?}", v.errors);
 
         let mut c = pctx();
-        c.state_root = Some("root1".into());
+        c.state_root = Some(u16_from_str("root1"));
         let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
         assert_eq!(v.errors, vec!["proof was constructed against a stale state root".to_string()]);
 
         let mut c = pctx();
-        c.history_hash = Some("hist1".into());
+        c.history_hash = Some(u16_from_str("hist1"));
         let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
         assert_eq!(v.errors, vec!["proof was constructed against a stale history hash".to_string()]);
 
         let mut c = pctx();
-        c.policy_digest = Some("00".into());
+        c.policy_digest = Some(u16_from_str("00"));
         let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
         assert_eq!(v.errors, vec!["policy changed since proof construction".to_string()]);
 
@@ -330,7 +407,7 @@ mod tests {
         assert!(v.errors.iter().any(|e| e.starts_with("proof seal invalid")));
 
         let mut c = pctx();
-        c.caps.revoked.insert("cap-c141ec5e59831eb4".into());
+        c.caps.revoked.insert(u16_from_str("cap-c141ec5e59831eb4"));
         let v = verify_action_proof(&p(PROOF), &[p(PARENT)], &c);
         assert!(v.errors.iter().any(|e| e == "capability has been revoked"), "{:?}", v.errors);
     }

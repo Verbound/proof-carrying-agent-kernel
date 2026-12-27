@@ -20,9 +20,8 @@ fn evaluate(req: &JsonValue) -> Result<Verdict, String> {
     let mut trusted_issuers = BTreeMap::new();
     if let Some(JsonValue::Object(map)) = req.get("trusted_issuers") {
         for (k, v) in map {
-            let ks = String::from_utf16_lossy(k);
             if let Some(vs) = v.as_str() {
-                trusted_issuers.insert(ks, vs);
+                trusted_issuers.insert(k.clone(), vs);
             }
         }
     }

@@ -35,12 +35,12 @@ fn key_from(req: &JsonValue, base: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(None)
 }
 
-fn str_set(req: &JsonValue, k: &str) -> BTreeSet<String> {
+fn u16_set(req: &JsonValue, k: &str) -> BTreeSet<Vec<u16>> {
     let mut s = BTreeSet::new();
     if let Some(JsonValue::Array(a)) = req.get(k) {
         for x in a {
-            if let Some(t) = x.as_str() {
-                s.insert(t);
+            if let Some(t) = x.as_u16() {
+                s.insert(t.to_vec());
             }
         }
     }
@@ -57,8 +57,8 @@ fn now_of(req: &JsonValue) -> i64 {
 fn cap_ctx(req: &JsonValue) -> Result<CapabilityContext, String> {
     Ok(CapabilityContext {
         secret: key_from(req, "verifier_secret")?,
-        revoked: str_set(req, "revoked"),
-        consumed: str_set(req, "consumed"),
+        revoked: u16_set(req, "revoked"),
+        consumed: u16_set(req, "consumed"),
         now: now_of(req),
     })
 }
@@ -73,6 +73,10 @@ fn arr(req: &JsonValue, k: &str) -> Result<Vec<JsonValue>, String> {
 
 fn opt_str(req: &JsonValue, k: &str) -> Option<String> {
     req.get(k).and_then(|v| v.as_str())
+}
+
+fn opt_u16(req: &JsonValue, k: &str) -> Option<Vec<u16>> {
+    req.get(k).and_then(|v| v.as_u16()).map(|s| s.to_vec())
 }
 
 fn handle(req: &JsonValue) -> Result<Verdict, String> {
@@ -94,7 +98,7 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
         "verify_capability_chain" => {
             let caps = arr(req, "capabilities")?;
             let ctx = cap_ctx(req)?;
-            let leaf = opt_str(req, "leaf_token_id");
+            let leaf = opt_u16(req, "leaf_token_id");
             Ok(verify_capability_chain(&caps, leaf.as_deref(), &ctx))
         }
         "verify_proof" => {
@@ -106,9 +110,9 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
             };
             let ctx = ProofContext {
                 secret: key_from(req, "verifier_secret")?,
-                policy_digest: opt_str(req, "policy_digest"),
-                state_root: opt_str(req, "state_root"),
-                history_hash: opt_str(req, "history_hash"),
+                policy_digest: opt_u16(req, "policy_digest"),
+                state_root: opt_u16(req, "state_root"),
+                history_hash: opt_u16(req, "history_hash"),
                 caps: cap_ctx(req)?,
             };
             Ok(verify_action_proof(proof, &caps, &ctx))
@@ -126,9 +130,8 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
                 match val {
                     JsonValue::Object(map) => {
                         for (k, v) in map {
-                            let ks = String::from_utf16_lossy(k);
                             if let Some(vs) = v.as_str() {
-                                trusted_issuers.insert(ks, vs);
+                                trusted_issuers.insert(k.clone(), vs);
                             }
                         }
                     }

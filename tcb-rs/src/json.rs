@@ -65,6 +65,25 @@ pub fn str_from_u16(v: &[u16]) -> String {
     String::from_utf16_lossy(v)
 }
 
+/// Lossless UTF-16LE byte encoding of JSON string code units for exact
+/// byte-slice identity comparisons (preserves unpaired surrogates).
+pub fn u16_to_le_bytes(v: &[u16]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(v.len() * 2);
+    for &u in v {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+/// Lossy display string decoded from UTF-16LE bytes (for error text only).
+pub fn display_from_u16_le_bytes(b: &[u8]) -> String {
+    let units: Vec<u16> = b
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
 /// Compare two UTF-16 strings by Unicode code point sequence, matching
 /// Python's string ordering (used by `sort_keys=True`).
 pub fn cmp_code_points(a: &[u16], b: &[u16]) -> Ordering {
@@ -761,6 +780,13 @@ impl JsonValue {
     pub fn as_array(&self) -> Option<&Vec<JsonValue>> {
         match self {
             JsonValue::Array(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn as_u16(&self) -> Option<&[u16]> {
+        match self {
+            JsonValue::Str(s) => Some(s.as_slice()),
             _ => None,
         }
     }

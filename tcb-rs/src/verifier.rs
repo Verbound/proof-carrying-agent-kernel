@@ -15,7 +15,10 @@ use crate::decision_core::{
     ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec, LineageReason,
     PolicyAnchorInput, PolicyViewInput, ProofReason, RefinementError,
 };
-use crate::json::{cmp_code_points, str_from_u16, u16_from_str, JsonValue, Num};
+use crate::json::{
+    cmp_code_points, display_from_u16_le_bytes, str_from_u16, u16_from_str, u16_to_le_bytes,
+    JsonValue, Num,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -48,6 +51,10 @@ fn get_str(o: &Obj, k: &str) -> Option<String> {
     get(o, k).and_then(|v| v.as_str())
 }
 
+fn get_u16<'a>(o: &'a Obj, k: &str) -> Option<&'a [u16]> {
+    get(o, k).and_then(|v| v.as_u16())
+}
+
 fn mac_eq(a: &str, b: &str) -> bool {
     ct_eq(a.as_bytes(), b.as_bytes())
 }
@@ -62,12 +69,12 @@ fn canonical_of(o: &Obj) -> String {
     JsonValue::Object(o.clone()).canonical()
 }
 
-fn string_set(v: Option<&JsonValue>) -> BTreeSet<String> {
+fn u16_set(v: Option<&JsonValue>) -> BTreeSet<Vec<u16>> {
     let mut s = BTreeSet::new();
     if let Some(JsonValue::Array(a)) = v {
         for x in a {
-            if let Some(t) = x.as_str() {
-                s.insert(t);
+            if let Some(t) = x.as_u16() {
+                s.insert(t.to_vec());
             }
         }
     }
@@ -119,20 +126,17 @@ pub struct CapabilityContext {
     /// If present, every capability carrying a `mac` must verify under it, and
     /// capabilities without a `mac` are rejected.
     pub secret: Option<Vec<u8>>,
-    pub revoked: BTreeSet<String>,
-    pub consumed: BTreeSet<String>,
+    pub revoked: BTreeSet<Vec<u16>>,
+    pub consumed: BTreeSet<Vec<u16>>,
     pub now: i64,
 }
 
-fn cap_id(o: &Obj) -> Option<String> {
-    get_str(o, "token_id")
+fn cap_id_u16<'a>(o: &'a Obj) -> Option<&'a [u16]> {
+    get_u16(o, "token_id")
 }
 
-fn parent_of(o: &Obj) -> Option<String> {
-    match get(o, "parent_token_id") {
-        Some(JsonValue::Str(s)) => Some(str_from_u16(s)),
-        _ => None,
-    }
+fn parent_of_u16<'a>(o: &'a Obj) -> Option<&'a [u16]> {
+    get_u16(o, "parent_token_id")
 }
 
 fn expires_of(o: &Obj) -> Result<Option<i64>, String> {
@@ -155,12 +159,12 @@ fn num_to_ext_dec(n: &Num) -> ExtDec {
     }
 }
 
-fn set_to_bytes(s: &BTreeSet<String>) -> Vec<Vec<u8>> {
-    s.iter().map(|x| x.as_bytes().to_vec()).collect()
+fn set_to_bytes(s: &BTreeSet<Vec<u16>>) -> Vec<Vec<u8>> {
+    s.iter().map(|x| u16_to_le_bytes(x)).collect()
 }
 
 fn bytes_to_str(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).into_owned()
+    display_from_u16_le_bytes(b)
 }
 
 struct CapInputBundle {
@@ -186,25 +190,26 @@ fn build_cap_inputs(caps: &[JsonValue], ctx: &CapabilityContext, vd: &mut Verdic
                 continue;
             }
         };
-        let id = match cap_id(o) {
+        let id_u16 = match cap_id_u16(o) {
             Some(id) => id,
             None => {
                 vd.push(format!("capability {}: missing token_id", i));
                 continue;
             }
         };
+        let id_display = str_from_u16(id_u16);
         let max_amount = match num_field(get(o, "max_amount")) {
             Ok(Some(n)) => Some(num_to_ext_dec(&n)),
             Ok(None) => None,
             Err(e) => {
-                vd.push(format!("capability {}: {}", id, e));
+                vd.push(format!("capability {}: {}", id_display, e));
                 None
             }
         };
         let expires_at = match expires_of(o) {
             Ok(e) => e,
             Err(e) => {
-                vd.push(format!("capability {}: {}", id, e));
+                vd.push(format!("capability {}: {}", id_display, e));
                 None
             }
         };
@@ -216,15 +221,15 @@ fn build_cap_inputs(caps: &[JsonValue], ctx: &CapabilityContext, vd: &mut Verdic
             },
         };
         let single_use = matches!(get(o, "single_use"), Some(JsonValue::Bool(true)));
-        let cap_digest = capability_digest(o).into_bytes();
+        let cap_digest = u16_to_le_bytes(&u16_from_str(&capability_digest(o)));
 
         inputs.push(CapTokenInput {
-            token_id: id.as_bytes().to_vec(),
-            parent_token_id: parent_of(o).map(|p| p.into_bytes()),
-            holder: get_str(o, "holder").unwrap_or_default().into_bytes(),
-            actions: set_to_bytes(&string_set(get(o, "actions"))),
-            resources: set_to_bytes(&string_set(get(o, "resources"))),
-            recipients: set_to_bytes(&string_set(get(o, "recipients"))),
+            token_id: u16_to_le_bytes(id_u16),
+            parent_token_id: parent_of_u16(o).map(u16_to_le_bytes),
+            holder: get_u16(o, "holder").map(u16_to_le_bytes).unwrap_or_default(),
+            actions: set_to_bytes(&u16_set(get(o, "actions"))),
+            resources: set_to_bytes(&u16_set(get(o, "resources"))),
+            recipients: set_to_bytes(&u16_set(get(o, "recipients"))),
             max_amount,
             expires_at,
             single_use,
@@ -232,7 +237,7 @@ fn build_cap_inputs(caps: &[JsonValue], ctx: &CapabilityContext, vd: &mut Verdic
             mac_valid,
             has_mac,
         });
-        ids.push(id);
+        ids.push(id_display);
         raw_indices.push(i);
         max_amount_displays.push(show_num(get(o, "max_amount")));
     }
@@ -336,12 +341,12 @@ fn format_cap_reason(
 /// errors fail closed before or alongside the core check.
 pub fn verify_capability_chain(
     caps: &[JsonValue],
-    leaf: Option<&str>,
+    leaf: Option<&[u16]>,
     ctx: &CapabilityContext,
 ) -> Verdict {
     let mut vd = Verdict::default();
     let bundle = build_cap_inputs(caps, ctx, &mut vd);
-    let leaf_bytes = leaf.map(|s| s.as_bytes().to_vec());
+    let leaf_bytes = leaf.map(u16_to_le_bytes);
     let revoked = set_to_bytes(&ctx.revoked);
     let consumed = set_to_bytes(&ctx.consumed);
 
@@ -352,9 +357,9 @@ pub fn verify_capability_chain(
         &revoked,
         &consumed,
     );
-    let leaf_hint = leaf.unwrap_or("");
+    let leaf_hint = leaf.map(str_from_u16).unwrap_or_default();
     for r in &reasons {
-        vd.push(format_cap_reason(r, &bundle, leaf_hint, ctx.now));
+        vd.push(format_cap_reason(r, &bundle, &leaf_hint, ctx.now));
     }
     vd
 }
@@ -377,9 +382,9 @@ pub fn proof_mac(secret: &[u8], o: &Obj) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct ProofContext {
     pub secret: Option<Vec<u8>>,
-    pub policy_digest: Option<String>,
-    pub state_root: Option<String>,
-    pub history_hash: Option<String>,
+    pub policy_digest: Option<Vec<u16>>,
+    pub state_root: Option<Vec<u16>>,
+    pub history_hash: Option<Vec<u16>>,
     pub caps: CapabilityContext,
 }
 
@@ -409,29 +414,33 @@ pub fn verify_action_proof(proof: &JsonValue, caps: &[JsonValue], ctx: &ProofCon
         None => (false, false, false),
     };
     let policy_digest_match = match &ctx.policy_digest {
-        Some(pd) => get_str(o, "policy_digest").as_deref() == Some(pd.as_str()),
+        Some(pd) => get_u16(o, "policy_digest") == Some(pd.as_slice()),
         None => true,
     };
     let state_root_match = match &ctx.state_root {
-        Some(sr) => get_str(o, "state_root").as_deref() == Some(sr.as_str()),
+        Some(sr) => get_u16(o, "state_root") == Some(sr.as_slice()),
         None => true,
     };
     let history_hash_match = match &ctx.history_hash {
-        Some(hh) => get_str(o, "history_hash").as_deref() == Some(hh.as_str()),
+        Some(hh) => get_u16(o, "history_hash") == Some(hh.as_slice()),
         None => true,
     };
 
-    let action_opt = get_str(o, "action");
-    let agent_id_s = get_str(o, "agent_id").unwrap_or_default();
-    let cap_id_s = get_str(o, "capability_id").unwrap_or_default();
-    let cap_digest_s = get_str(o, "capability_digest").unwrap_or_default();
+    let action_opt_u16 = get_u16(o, "action");
+    let agent_id_u16 = get_u16(o, "agent_id");
+    let cap_id_u16 = get_u16(o, "capability_id");
+    let cap_digest_u16 = get_u16(o, "capability_digest");
+
+    let action_opt = action_opt_u16.map(str_from_u16);
+    let agent_id_s = agent_id_u16.map(str_from_u16).unwrap_or_default();
+    let cap_id_s = cap_id_u16.map(str_from_u16).unwrap_or_default();
 
     let proof_input = ActionProofInput {
-        has_action: action_opt.is_some(),
-        action: action_opt.clone().unwrap_or_default().into_bytes(),
-        agent_id: agent_id_s.as_bytes().to_vec(),
-        capability_id: cap_id_s.as_bytes().to_vec(),
-        capability_digest: cap_digest_s.into_bytes(),
+        has_action: action_opt_u16.is_some(),
+        action: action_opt_u16.map(u16_to_le_bytes).unwrap_or_default(),
+        agent_id: agent_id_u16.map(u16_to_le_bytes).unwrap_or_default(),
+        capability_id: cap_id_u16.map(u16_to_le_bytes).unwrap_or_default(),
+        capability_digest: cap_digest_u16.map(u16_to_le_bytes).unwrap_or_default(),
         secret_provided,
         proof_has_mac,
         proof_mac_valid,
@@ -545,7 +554,7 @@ pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) ->
     if signing_key.is_none() {
         vd.push("signing key not provided; ledger HMAC signatures cannot be checked");
     }
-    let mut parent = GENESIS_HASH.to_string();
+    let mut parent = u16_from_str(GENESIS_HASH);
     for (i, e) in entries.iter().enumerate() {
         let o = match e.as_object() {
             Some(o) => o,
@@ -560,7 +569,7 @@ pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) ->
             Some(s) => vd.push(format!("entry {}: sequence number {} out of order (deletion or reorder)", i, s)),
             None => vd.push(format!("entry {}: missing or non-integer seq", i)),
         }
-        if get_str(o, "parent_hash").as_deref() != Some(parent.as_str()) {
+        if get_u16(o, "parent_hash") != Some(parent.as_slice()) {
             vd.push(format!("entry {}: parent hash does not match predecessor", i));
         }
         let mut tmp = Verdict::default();
@@ -580,7 +589,7 @@ pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) ->
         } else if signing_key.is_some() {
             vd.push(format!("entry {}: HMAC signature invalid (missing seq)", i));
         }
-        parent = stored;
+        parent = get_u16(o, "entry_hash").map(|s| s.to_vec()).unwrap_or_default();
     }
     vd
 }
@@ -591,22 +600,22 @@ pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) ->
 
 #[derive(Debug, Clone)]
 struct PolicyView {
-    allowed_actions: BTreeSet<String>,
-    resource_allowlist: BTreeSet<String>,
-    recipient_allowlist: BTreeSet<String>,
+    allowed_actions: BTreeSet<Vec<u16>>,
+    resource_allowlist: BTreeSet<Vec<u16>>,
+    recipient_allowlist: BTreeSet<Vec<u16>>,
     amount_min: Num,
     amount_max: Num,
-    amount_actions: BTreeSet<String>,
-    privileged_args: BTreeSet<String>,
-    action_privileged_args: Vec<(String, BTreeSet<String>)>,
+    amount_actions: BTreeSet<Vec<u16>>,
+    privileged_args: BTreeSet<Vec<u16>>,
+    action_privileged_args: Vec<(Vec<u16>, BTreeSet<Vec<u16>>)>,
     require_trusted_provenance: bool,
     normalized: Obj,
 }
 
-fn set_json(s: &BTreeSet<String>) -> JsonValue {
-    let mut v: Vec<&String> = s.iter().collect();
-    v.sort_by(|a, b| cmp_code_points(&u16_from_str(a), &u16_from_str(b)));
-    JsonValue::Array(v.into_iter().map(|x| JsonValue::Str(u16_from_str(x))).collect())
+fn set_json(s: &BTreeSet<Vec<u16>>) -> JsonValue {
+    let mut v: Vec<&Vec<u16>> = s.iter().collect();
+    v.sort_by(|a, b| cmp_code_points(a, b));
+    JsonValue::Array(v.into_iter().map(|x| JsonValue::Str(x.clone())).collect())
 }
 
 fn decimal_text(v: Option<&JsonValue>, default: &str) -> Result<String, String> {
@@ -626,30 +635,33 @@ fn parse_policy(p: &JsonValue) -> Result<PolicyView, String> {
             return Err(format!("policy missing field {}", req));
         }
     }
-    let allowed_actions = string_set(get(o, "allowed_actions"));
-    let resource_allowlist = string_set(get(o, "resource_allowlist"));
-    let recipient_allowlist = string_set(get(o, "recipient_allowlist"));
+    let allowed_actions = u16_set(get(o, "allowed_actions"));
+    let resource_allowlist = u16_set(get(o, "resource_allowlist"));
+    let recipient_allowlist = u16_set(get(o, "recipient_allowlist"));
     let min_s = decimal_text(get(o, "amount_min"), "0")?;
     let max_s = decimal_text(get(o, "amount_max"), "Infinity")?;
     let amount_min = Num::parse(&min_s).ok_or_else(|| format!("invalid amount_min {:?}", min_s))?;
     let amount_max = Num::parse(&max_s).ok_or_else(|| format!("invalid amount_max {:?}", max_s))?;
     let amount_actions = match get(o, "amount_actions") {
-        None => ["transfer".to_string()].into_iter().collect(),
-        Some(v) => string_set(Some(v)),
+        None => [u16_from_str("transfer")].into_iter().collect(),
+        Some(v) => u16_set(Some(v)),
     };
     let privileged_args = match get(o, "privileged_args") {
-        None => ["recipient", "resource", "amount"].iter().map(|s| s.to_string()).collect(),
-        Some(v) => string_set(Some(v)),
+        None => ["recipient", "resource", "amount"].iter().map(|s| u16_from_str(s)).collect(),
+        Some(v) => u16_set(Some(v)),
     };
-    let mut action_privileged_args: Vec<(String, BTreeSet<String>)> = Vec::new();
+    let mut action_privileged_args: Vec<(Vec<u16>, BTreeSet<Vec<u16>>)> = Vec::new();
     if let Some(JsonValue::Array(pairs)) = get(o, "action_privileged_args") {
         for pair in pairs {
             let a = pair.as_array().ok_or("action_privileged_args entries must be pairs")?;
             if a.len() != 2 {
                 return Err("action_privileged_args entries must be pairs".into());
             }
-            let act = a[0].as_str().ok_or("action_privileged_args action must be a string")?;
-            action_privileged_args.push((act, string_set(Some(&a[1]))));
+            let act = a[0]
+                .as_u16()
+                .ok_or("action_privileged_args action must be a string")?
+                .to_vec();
+            action_privileged_args.push((act, u16_set(Some(&a[1]))));
         }
     }
     let require_trusted_provenance = match get(o, "require_trusted_provenance") {
@@ -670,13 +682,13 @@ fn parse_policy(p: &JsonValue) -> Result<PolicyView, String> {
     n.insert(u16_from_str("amount_actions"), set_json(&amount_actions));
     n.insert(u16_from_str("privileged_args"), set_json(&privileged_args));
     let mut sorted_apa = action_privileged_args.clone();
-    sorted_apa.sort_by(|a, b| a.0.cmp(&b.0));
+    sorted_apa.sort_by(|a, b| cmp_code_points(&a.0, &b.0));
     n.insert(
         u16_from_str("action_privileged_args"),
         JsonValue::Array(
             sorted_apa
                 .iter()
-                .map(|(a, f)| JsonValue::Array(vec![JsonValue::Str(u16_from_str(a)), set_json(f)]))
+                .map(|(a, f)| JsonValue::Array(vec![JsonValue::Str(a.clone()), set_json(f)]))
                 .collect(),
         ),
     );
@@ -714,7 +726,7 @@ impl PolicyView {
                 .action_privileged_args
                 .iter()
                 .map(|(a, args)| ActionPrivEntry {
-                    action: a.as_bytes().to_vec(),
+                    action: u16_to_le_bytes(a),
                     args: set_to_bytes(args),
                 })
                 .collect(),
@@ -804,7 +816,8 @@ pub fn verify_policy_lineage(anchors: &[JsonValue], authority_key: Option<&[u8]>
 }
 
 pub fn find_cap<'a>(caps: &'a [JsonValue], id: &str) -> Option<&'a Obj> {
-    caps.iter().filter_map(|c| c.as_object()).find(|o| cap_id(o).as_deref() == Some(id))
+    let target = u16_from_str(id);
+    caps.iter().filter_map(|c| c.as_object()).find(|o| cap_id_u16(o) == Some(target.as_slice()))
 }
 
 
@@ -818,7 +831,7 @@ pub const CERT_DOMAIN_PREFIX: &[u8] = b"verbound:action-cert:v1:";
 #[derive(Debug, Clone, Default)]
 pub struct CertificateContext {
     pub expected_pubkey_hex: Option<String>,
-    pub trusted_issuers: BTreeMap<String, String>,
+    pub trusted_issuers: BTreeMap<Vec<u16>, String>,
     pub now: Option<i64>,
     pub authority_key: Option<Vec<u8>>,
 }
@@ -837,7 +850,7 @@ fn verify_policy_lineage_inner(
     require_hmac: bool,
 ) -> (Verdict, Option<String>, Option<String>) {
     let mut vd = Verdict::default();
-    let mut prev = GENESIS_HASH.to_string();
+    let mut prev = u16_from_str(GENESIS_HASH);
     let mut root_digest: Option<String> = None;
     let mut head_digest: Option<String> = None;
 
@@ -874,7 +887,7 @@ fn verify_policy_lineage_inner(
         let seq_valid = matches!(&seq, Some(s) if *s == i.to_string());
         seq_strs.push(seq.clone());
 
-        let prev_hash_valid = get_str(o, "prev_hash").as_deref() == Some(prev.as_str());
+        let prev_hash_valid = get_u16(o, "prev_hash") == Some(prev.as_slice());
 
         let mut parse_err = false;
         let pol = match get(o, "policy").map(parse_policy) {
@@ -891,7 +904,7 @@ fn verify_policy_lineage_inner(
         let policy_digest_valid = match &pol {
             Some(p) => {
                 let d = p.digest();
-                let ok = get_str(o, "policy_digest").as_deref() == Some(d.as_str());
+                let ok = get_u16(o, "policy_digest") == Some(u16_from_str(&d).as_slice());
                 if root_digest.is_none() {
                     root_digest = Some(d.clone());
                 }
@@ -930,7 +943,7 @@ fn verify_policy_lineage_inner(
             signature_valid,
             policy: pol_input,
         });
-        prev = stored;
+        prev = get_u16(o, "anchor_hash").map(|s| s.to_vec()).unwrap_or_default();
     }
 
     let reasons = decide_policy_lineage(&anchor_inputs, require_hmac, authority_key.is_some());
@@ -1092,7 +1105,8 @@ pub fn verify_ed25519_certificate(
         }
     }
 
-    let issuer_id = get_str(o, "issuer_id").unwrap_or_default();
+    let issuer_id_u16 = get_u16(o, "issuer_id").unwrap_or(&[]);
+    let issuer_id = str_from_u16(issuer_id_u16);
     let pubkey_hex = get_str(o, "issuer_pubkey_hex").unwrap_or_default().to_ascii_lowercase();
 
     let has_expected_pk = ctx
@@ -1111,7 +1125,7 @@ pub fn verify_ed25519_certificate(
         }
     }
     if !ctx.trusted_issuers.is_empty() {
-        match ctx.trusted_issuers.get(&issuer_id) {
+        match ctx.trusted_issuers.get(issuer_id_u16) {
             None => vd.push(format!("certificate issuer {:?} is not in trusted_issuers", issuer_id)),
             Some(trusted_pk) => {
                 if !mac_eq(&pubkey_hex, &trusted_pk.trim().to_ascii_lowercase()) {
@@ -1178,7 +1192,7 @@ pub fn verify_ed25519_certificate(
                     "state_root",
                     "history_hash",
                 ] {
-                    if get_str(o, field) != get_str(po, field) {
+                    if get_u16(o, field) != get_u16(po, field) {
                         vd.push(format!("certificate field {} does not match supplied ActionProof", field));
                     }
                 }
@@ -1233,11 +1247,11 @@ pub fn stock_record_hash(o: &Obj) -> String {
 
 #[derive(Debug, Clone, Default)]
 pub struct StockReplenishmentContext {
-    pub trusted_authorities: BTreeMap<String, String>,
+    pub trusted_authorities: BTreeMap<Vec<u16>, String>,
     pub expected_seq: Option<i64>,
-    pub expected_prev_hash: Option<String>,
-    pub seen_ids: BTreeSet<String>,
-    pub expected_scope: Option<String>,
+    pub expected_prev_hash: Option<Vec<u16>>,
+    pub seen_ids: BTreeSet<Vec<u16>>,
+    pub expected_scope: Option<Vec<u16>>,
     pub now: Option<i64>,
 }
 
@@ -1301,20 +1315,20 @@ pub fn verify_stock_replenishment(
     }
 
     if let Some(exp_prev) = &ctx.expected_prev_hash {
-        if get_str(o, "prev_hash").as_deref() != Some(exp_prev.as_str()) {
+        if get_u16(o, "prev_hash") != Some(exp_prev.as_slice()) {
             vd.push("prev_hash mismatch (broken replenishment chain)");
         }
     }
 
     if let Some(exp_scope) = &ctx.expected_scope {
-        if get_str(o, "scope").as_deref() != Some(exp_scope.as_str()) {
+        if get_u16(o, "scope") != Some(exp_scope.as_slice()) {
             vd.push("scope mismatch");
         }
     }
 
-    if let Some(rid) = get_str(o, "replenishment_id") {
-        if ctx.seen_ids.contains(&rid) {
-            vd.push(format!("replayed replenishment_id {:?}", rid));
+    if let Some(rid) = get_u16(o, "replenishment_id") {
+        if ctx.seen_ids.contains(rid) {
+            vd.push(format!("replayed replenishment_id {:?}", str_from_u16(rid)));
         }
     }
 
@@ -1375,13 +1389,14 @@ pub fn verify_stock_replenishment(
         }
     }
 
-    let auth_id = get_str(o, "authority_id").unwrap_or_default();
+    let auth_id_u16 = get_u16(o, "authority_id").unwrap_or(&[]);
+    let auth_id = str_from_u16(auth_id_u16);
     let pubkey_hex = get_str(o, "authority_pubkey_hex")
         .unwrap_or_default()
         .to_ascii_lowercase();
 
     if !ctx.trusted_authorities.is_empty() {
-        match ctx.trusted_authorities.get(&auth_id) {
+        match ctx.trusted_authorities.get(auth_id_u16) {
             None => vd.push(format!("authority_id {:?} is not in trusted_authorities", auth_id)),
             Some(trusted_pk) => {
                 if !mac_eq(&pubkey_hex, &trusted_pk.trim().to_ascii_lowercase()) {
@@ -1511,11 +1526,11 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
         }
     };
 
-    let scope = match get_str(o, "scope") {
-        Some(s) if !s.is_empty() => s,
+    let scope_u16 = match get_u16(o, "scope") {
+        Some(s) if !s.is_empty() => s.to_vec(),
         _ => {
             vd.push("scope must be a non-empty string");
-            String::new()
+            Vec::new()
         }
     };
 
@@ -1590,16 +1605,18 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
         }
     };
 
-    let mut trusted_authorities = BTreeMap::new();
+    let mut trusted_authorities: BTreeMap<Vec<u16>, String> = BTreeMap::new();
     match get(o, "trusted_authorities") {
         None | Some(JsonValue::Null) => {}
         Some(JsonValue::Object(map)) => {
             for (k, v) in map {
-                let ks = String::from_utf16_lossy(k);
                 if let Some(vs) = v.as_str() {
-                    trusted_authorities.insert(ks, vs);
+                    trusted_authorities.insert(k.clone(), vs);
                 } else {
-                    vd.push(format!("trusted_authorities[{:?}] must be a hex string", ks));
+                    vd.push(format!(
+                        "trusted_authorities[{:?}] must be a hex string",
+                        str_from_u16(k)
+                    ));
                 }
             }
         }
@@ -1683,13 +1700,13 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
             None => vd.push("stock_policy must be an object"),
             Some(po) => {
                 let mut pol_ok = true;
-                let p_scope = match get_str(po, "scope") {
+                let p_scope = match get_u16(po, "scope") {
                     Some(s) if !s.is_empty() => {
-                        if !scope.is_empty() && s != scope {
+                        if !scope_u16.is_empty() && s != scope_u16.as_slice() {
                             vd.push("stock_policy scope mismatch");
                             pol_ok = false;
                         }
-                        s
+                        str_from_u16(s)
                     }
                     _ => {
                         vd.push("stock_policy scope must be a non-empty string");
@@ -1728,24 +1745,23 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                     vd.push("stock_policy must set at least one of max_irreversible_calls or max_irreversible_amount");
                     pol_ok = false;
                 }
-                let mut p_auths: BTreeMap<String, String> = BTreeMap::new();
+                let mut p_auths: BTreeMap<Vec<u16>, String> = BTreeMap::new();
                 match get(po, "trusted_authorities") {
                     Some(JsonValue::Object(map)) => {
                         for (k, v) in map {
-                            let ks = String::from_utf16_lossy(k);
-                            if ks.is_empty() {
+                            if k.is_empty() {
                                 vd.push("stock_policy trusted_authorities contains empty authority_id");
                                 pol_ok = false;
                                 continue;
                             }
                             match v.as_str() {
                                 Some(vs) if is_hex64(&vs) => {
-                                    p_auths.insert(ks, vs.to_ascii_lowercase());
+                                    p_auths.insert(k.clone(), vs.to_ascii_lowercase());
                                 }
                                 _ => {
                                     vd.push(format!(
                                         "stock_policy trusted_authorities[{:?}] must be a 64-char hex pubkey",
-                                        ks
+                                        str_from_u16(k)
                                     ));
                                     pol_ok = false;
                                 }
@@ -1796,7 +1812,7 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                         (Some(a), Some(b)) if a.cmp_value(b) == std::cmp::Ordering::Equal => {}
                         _ => vd.push("stock_policy max_irreversible_amount does not match initial_max_amount"),
                     }
-                    let req_auths: BTreeMap<String, String> = trusted_authorities
+                    let req_auths: BTreeMap<Vec<u16>, String> = trusted_authorities
                         .iter()
                         .map(|(k, v)| (k.clone(), v.to_ascii_lowercase()))
                         .collect();
@@ -1810,8 +1826,8 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
 
     let mut total_repl_calls: i64 = 0;
     let mut total_repl_amount = crate::json::Decimal::zero();
-    let mut prev_hash = GENESIS_HASH.to_string();
-    let mut seen_ids = BTreeSet::new();
+    let mut prev_hash = u16_from_str(GENESIS_HASH);
+    let mut seen_ids: BTreeSet<Vec<u16>> = BTreeSet::new();
 
     for (idx, rec) in replenishments.iter().enumerate() {
         let rctx = StockReplenishmentContext {
@@ -1819,7 +1835,7 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
             expected_seq: Some(idx as i64),
             expected_prev_hash: Some(prev_hash.clone()),
             seen_ids: seen_ids.clone(),
-            expected_scope: if scope.is_empty() { None } else { Some(scope.clone()) },
+            expected_scope: if scope_u16.is_empty() { None } else { Some(scope_u16.clone()) },
             now: check_expiry_at,
         };
         let rv = verify_stock_replenishment(rec, &rctx);
@@ -1827,12 +1843,12 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
             vd.push(format!("replenishment {}: {}", idx, e));
         }
         if let Some(ro) = rec.as_object() {
-            if let Some(rid) = get_str(ro, "replenishment_id") {
+            if let Some(rid) = get_u16(ro, "replenishment_id") {
                 if !rid.is_empty() {
-                    seen_ids.insert(rid);
+                    seen_ids.insert(rid.to_vec());
                 }
             }
-            prev_hash = get_str(ro, "record_hash").unwrap_or_default();
+            prev_hash = get_u16(ro, "record_hash").map(|s| s.to_vec()).unwrap_or_default();
             if rv.ok() {
                 if let Ok(ac) = int_field(ro, "add_calls") {
                     match total_repl_calls.checked_add(ac) {
@@ -1850,7 +1866,7 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                 }
             }
         } else {
-            prev_hash = String::new();
+            prev_hash = Vec::new();
         }
     }
 
@@ -1861,12 +1877,12 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
         match usage_head_val.and_then(|v| v.as_object()) {
             None => vd.push("usage_head is required when verifying sealed usage chain (fail closed)"),
             Some(ho) => {
-                let uh_scope = match get_str(ho, "scope") {
+                let uh_scope = match get_u16(ho, "scope") {
                     Some(s) if !s.is_empty() => {
-                        if !scope.is_empty() && s != scope {
+                        if !scope_u16.is_empty() && s != scope_u16.as_slice() {
                             vd.push("usage_head scope mismatch");
                         }
-                        Some(s)
+                        Some(str_from_u16(s))
                     }
                     _ => {
                         vd.push("usage_head scope must be a non-empty string");
@@ -1920,12 +1936,12 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
 
         if verify_chain {
             chained_count += 1;
-            let u_scope = match get_str(uo, "scope") {
+            let u_scope = match get_u16(uo, "scope") {
                 Some(s) if !s.is_empty() => {
-                    if !scope.is_empty() && s != scope {
+                    if !scope_u16.is_empty() && s != scope_u16.as_slice() {
                         vd.push(format!("usage {}: scope mismatch", idx));
                     }
-                    Some(s)
+                    Some(str_from_u16(s))
                 }
                 _ => {
                     vd.push(format!("usage {}: scope must be a non-empty string", idx));
@@ -2025,8 +2041,8 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                 _ => vd.push(format!("usage {}: seal_mac must be a 64-char hex digest", idx)),
             }
         } else {
-            if let Some(us) = get_str(uo, "scope") {
-                if !scope.is_empty() && us != scope {
+            if let Some(us) = get_u16(uo, "scope") {
+                if !scope_u16.is_empty() && us != scope_u16.as_slice() {
                     continue;
                 }
             }

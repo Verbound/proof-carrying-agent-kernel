@@ -1,7 +1,7 @@
 # Verbound — Proof-Carrying Agent Kernel (PCAK)
 
 **Author:** Alexander Scott Lee  
-**Status:** v0.7.0 reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, with Verus-checked Rust source module `tcb-rs/src/decision_core.rs` + `ed25519-dalek`) + executable Lean 4 Layer 1 decision core (`spec-lean/`, `verbound-decide-lean`) + threat model (`docs/threat-model.md`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
+**Status:** v0.8 staged locally for Chief Legal Officer review (not cleared, pushed, tagged, or published; branched from public v0.7.0): Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, with Verus-checked Rust source module `tcb-rs/src/decision_core.rs` + `ed25519-dalek`) + executable Lean 4 Layer 1 decision core (`spec-lean/`, `verbound-decide-lean`) + threat model (`docs/threat-model.md`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
 
 A standalone Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. The v0.2 core (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) is zero-dependency (Python stdlib only), while the Ed25519 action certificate and signed irreversible-stock replenishment paths (`certificates.py`, `stock_budget.py`) depend on the `cryptography` package (declared in `requirements.txt`). It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
 
@@ -44,7 +44,12 @@ A standalone Python 3 reference implementation of the **Verbound Proof-Carrying 
    - *Cryptographic flags:* Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) is passed into `decision_core.rs` as boolean flags or precomputed digest bytes by `verifier.rs`. Proving that those flags are `true` is not a proof that the MAC, digest, or signature computation is correct.
    - *Residual trusted base:* The `verifier.rs` adapter and remaining operations (`verify_ledger_chain`, `verify_ed25519_certificate`, `verify_stock_replenishment`, `verify_stock_ledger`), `json.rs`, hand-rolled SHA-256/HMAC in `crypto.rs`, `ed25519-dalek`, `main.rs`, Python `verbound_kernel` and Python `cryptography`, `rustc`, LLVM, linker, Verus, Z3, key storage, SQLite WAL, and the host OS remain trusted. External anchoring / transparency logs remain out of scope.
 
-### Reproduce v0.7.0 Verification
+**v0.8 (staged locally for Chief Legal Officer review; not cleared or released) adds a correctness fix in the Rust adapter:**
+
+1. **Lossless UTF-16 String-Identity Correctness Fix (`tcb-rs/src/json.rs`, `tcb-rs/src/verifier.rs`, `tcb-rs/src/main.rs`):** Preserves exact UTF-16 code units (`Vec<u16>` / `&[u16]`) for JSON string identity and comparison fields across the Rust adapter and CLI, and passes lossless UTF-16LE bytes into `tcb-rs/src/decision_core.rs` instead of lossy UTF-8 strings from `String::from_utf16_lossy`. Human-readable error messages continue to render lossy display strings. Adds regression tests covering unpaired-surrogate revocation and parent-link lookups (without a verifier secret).
+   - *Claim boundary:* This change is a **correctness fix**, not a formal proof. It does **not** verify `verifier.rs`, `json.rs`, `main.rs`, string identity end to end, or the compiled `verbound-tcb` binary. Because the bytes passed into `decision_core.rs` changed from UTF-8 to UTF-16LE, Verus was re-run on `tcb-rs/src/decision_core.rs` (`86 verified, 0 errors`; zero `admit`, `assume`, `external_body`, or `unsafe`). The v0.7 claim limits remain unchanged: `decision_core.rs` is the sole Layer 1 acceptance path for its four checked procedures, while `verifier.rs` still performs fail-closed rejections on malformed inputs, missing fields, and parse errors, and Verus checks the Rust source of `decision_core.rs` only (the compiled binary is not verified). Public disclosure scope remains subject to separate Chief Legal Officer review.
+
+### Reproduce v0.8 (Staged) Verification
 
 Build the Rust verifier and Lean 4 decision core **first**, then run the full Python suite so all Rust and Lean differential tests execute without skipping:
 
@@ -52,7 +57,7 @@ Build the Rust verifier and Lean 4 decision core **first**, then run the full Py
 # 1. Run Verus on the Rust Layer 1 decision core source (requires Verus 0.2026.12.20.7c69201 + Rust 1.100.1)
 verus --crate-type=lib tcb-rs/src/decision_core.rs
 
-# 2. Build & test Rust verifier (27 unit tests + 41 v0.2 + 17 Ed25519 + 28 stock-ledger parity vectors)
+# 2. Build & test Rust verifier (29 unit tests + 41 v0.2 + 17 Ed25519 + 28 stock-ledger parity vectors)
 cd tcb-rs && cargo build --release && cargo test && cd ..
 
 # 2. Build Lean 4 specification & executable decision core (requires elan / Lean 4.37.1)

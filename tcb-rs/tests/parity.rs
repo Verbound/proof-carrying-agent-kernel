@@ -22,12 +22,12 @@ fn key_from(req: &JsonValue, base: &str) -> Option<Vec<u8>> {
     None
 }
 
-fn str_set(req: &JsonValue, k: &str) -> BTreeSet<String> {
+fn u16_set(req: &JsonValue, k: &str) -> BTreeSet<Vec<u16>> {
     let mut s = BTreeSet::new();
     if let Some(JsonValue::Array(a)) = req.get(k) {
         for x in a {
-            if let Some(t) = x.as_str() {
-                s.insert(t);
+            if let Some(t) = x.as_u16() {
+                s.insert(t.to_vec());
             }
         }
     }
@@ -44,8 +44,8 @@ fn now_of(req: &JsonValue) -> i64 {
 fn cap_ctx(req: &JsonValue) -> CapabilityContext {
     CapabilityContext {
         secret: key_from(req, "verifier_secret"),
-        revoked: str_set(req, "revoked"),
-        consumed: str_set(req, "consumed"),
+        revoked: u16_set(req, "revoked"),
+        consumed: u16_set(req, "consumed"),
         now: now_of(req),
     }
 }
@@ -67,16 +67,16 @@ fn evaluate(req: &JsonValue) -> Result<Verdict, String> {
         )),
         "verify_capability_chain" => {
             let ctx = cap_ctx(req);
-            let leaf = req.get("leaf_token_id").and_then(|v| v.as_str());
+            let leaf = req.get("leaf_token_id").and_then(|v| v.as_u16()).map(|s| s.to_vec());
             Ok(verify_capability_chain(&arr(req, "capabilities"), leaf.as_deref(), &ctx))
         }
         "verify_proof" => {
             let proof = req.get("proof").ok_or("missing proof")?;
             let ctx = ProofContext {
                 secret: key_from(req, "verifier_secret"),
-                policy_digest: req.get("policy_digest").and_then(|v| v.as_str()),
-                state_root: req.get("state_root").and_then(|v| v.as_str()),
-                history_hash: req.get("history_hash").and_then(|v| v.as_str()),
+                policy_digest: req.get("policy_digest").and_then(|v| v.as_u16()).map(|s| s.to_vec()),
+                state_root: req.get("state_root").and_then(|v| v.as_u16()).map(|s| s.to_vec()),
+                history_hash: req.get("history_hash").and_then(|v| v.as_u16()).map(|s| s.to_vec()),
                 caps: cap_ctx(req),
             };
             Ok(verify_action_proof(proof, &arr(req, "capabilities"), &ctx))
