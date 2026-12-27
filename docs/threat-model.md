@@ -1,6 +1,6 @@
-# Verbound Threat Model & Trusted Computing Base (v0.6)
+# Verbound Threat Model & Trusted Computing Base (v0.7)
 
-**Status:** Threat-model document for the Verbound reference prototype (v0.6).  
+**Status:** Threat-model document for the Verbound reference prototype (v0.7, staged for review).  
 This document defines the prototype's trust boundaries, adversary classes, explicit trusted computing base (TCB), and disclosed residual risks. It is a **threat-model document**, not a completed end-to-end security proof, and it is **not** evidence that the prototype is independently trustworthy.
 
 ---
@@ -46,20 +46,21 @@ Offline / Cross-Check Artifacts:
 
 ## 3. Explicit Trusted Computing Base (TCB)
 
-The table below separates what Lean 4 machine-checks from what remains trusted in v0.6.
+The table below separates what Verus and Lean 4 machine-check from what remains trusted in v0.7.
 
-| Component | Machine-Checked in Lean 4? | Scope & Assumptions |
+| Component | Machine-Checked? | Scope & Assumptions |
 |---|---|---|
-| `spec-lean/VerboundSpec/DecisionCore.lean` | **Yes** (Lean 4.37.1, 0 `sorry`, 0 custom axioms) | Executable Lean functions `decideCapabilityChain`, `decideActionProof`, `decidePolicyRefinement`, and `decidePolicyLineage`, plus soundness theorems directly over those functions. |
+| `tcb-rs/src/decision_core.rs` (Rust source) | **Yes — Rust source** (Verus `0.2026.12.20.7c69201`, 86 verified, 0 errors; 0 `admit`/`assume`/`external_body`) | Rust source of `decide_capability_chain`, `decide_action_proof`, `decide_policy_refinement`, and `decide_policy_lineage` (panic-freedom, termination, and functional soundness; `Vec<u8>` byte equality, arbitrary-precision `ExtDec` ordering). Compiled into `verbound-tcb` and called by `verifier.rs` as its sole Layer 1 decision path. Cryptographic validity is an input boolean/digest; does **not** verify the compiled binary. |
+| `spec-lean/VerboundSpec/DecisionCore.lean` | **Yes — Lean 4** (Lean 4.37.1, 0 `sorry`, 0 custom axioms) | Independent executable Lean functions `decideCapabilityChain`, `decideActionProof`, `decidePolicyRefinement`, and `decidePolicyLineage`, plus soundness theorems directly over those Lean functions. |
 | `spec-lean/VerboundSpec/Core.lean` | **Yes** (Lean 4.37.1, 0 `sorry`, 0 custom axioms) | Abstract specification model of capability attenuation and policy non-relaxation (v0.3). |
 | `spec-lean/VerboundSpec/Main.lean` & `Lean.Data.Json` | **No (Trusted)** | JSON parsing, decimal string parsing, and stdin/stdout serialization for `verbound-decide-lean`. |
-| `tcb-rs` (`verbound-tcb` Rust binary) | **No (Trusted)** | Running Rust verifier (`verifier.rs`, `json.rs`, `crypto.rs`, `lib.rs`, `main.rs`). Differentially tested against `verbound-decide-lean` on committed Layer 1 parity vectors, adversarial cases, and randomized inputs; testing is evidence, not a formal proof of equivalence. |
+| `tcb-rs` remainder & compiled `verbound-tcb` binary | **No (Trusted)** | The `verifier.rs` adapter and remaining operations (`verify_ledger_chain`, `verify_ed25519_certificate`, `verify_stock_replenishment`, `verify_stock_ledger`), `json.rs`, `crypto.rs`, `lib.rs`, `main.rs`, and the compiled `verbound-tcb` binary itself. |
 | `verbound_kernel` (Python reference kernel & MCP proxy) | **No (Trusted)** | Reference runtime, MCP stdio proxy, provenance authority, and SQLite persistence. Differentially tested on Layer 1 decisions, not formally verified. |
 | Cryptographic primitives | **No (Trusted)** | Hand-rolled SHA-256 and HMAC-SHA256 in `tcb-rs/src/crypto.rs`, `ed25519-dalek` (Rust), and Python `hashlib`/`hmac`/`cryptography`. Neither `ed25519-dalek` nor Python `cryptography` is formally verified here. |
-| Compilers, runtimes & proof checker | **No (Trusted)** | Lean 4 kernel/compiler/runtime, `rustc`, CPython interpreter. |
+| Compilers, linker, runtimes & proof checkers | **No (Trusted)** | `rustc`, LLVM, linker, Verus, Z3, Lean 4 kernel/compiler/runtime, CPython interpreter. |
 | Storage, key management & host OS | **No (Trusted)** | Local SQLite WAL files, in-process/host key storage, OS process isolation, filesystem, and clock. |
 
-**Key boundary statement:** Lean 4 checks the executable Lean decision core (`VerboundSpec.DecisionCore`), **not** the running Rust (`tcb-rs`) or Python (`verbound_kernel`) code.
+**Key boundary statement:** Verus checks the **Rust source** of `tcb-rs/src/decision_core.rs` for the four Layer 1 decision functions named above (with cryptographic validity passed in as boolean flags/digests), **not** the compiled `verbound-tcb` binary, not the rest of `verifier.rs`, not `json.rs` or `crypto.rs`, and not the Python `verbound_kernel`. Source and binary are distinct claims. Lean 4 independently checks `VerboundSpec.DecisionCore` as Lean.
 
 ---
 
@@ -77,13 +78,13 @@ The table below separates what Lean 4 machine-checks from what remains trusted i
 
 ## 5. Disclosed Residual Risks & Known Limits
 
-All residual risks disclosed in v0.5 remain active in v0.6 and are consolidated here:
+All residual risks disclosed in v0.5/v0.6 remain active in v0.7 and are consolidated here (a Verus check of `decision_core.rs` does not supply independent trustworthiness, a transparency log, or realistic enforcement):
 
 1. **Local HMAC-SHA256 seals, no external transparency log:** Ledger and stock-policy seals use symmetric local HMAC-SHA256, not asymmetric signatures anchored to an external append-only log. There is no external transparency log and no externally held signed checkpoint in v0.6.
 2. **SQLite write access + local seal key enables full local forgery:** An attacker with SQLite write access who knows the local HMAC seal key can forge a consistent `irreversible_usage` chain, `irreversible_usage_heads` head, and `stock_policy_state` policy.
 3. **Simultaneous four-table wipe resets local stock state:** Wiping `stock_policy_state`, `irreversible_usage`, `irreversible_usage_heads`, and `stock_replenishments` together resets local stock state without tripping single-table tamper checks.
 4. **Offline `verify_stock_ledger` unsealed-payload downgrade:** An offline `verify_stock_ledger` payload that omits both the chain fields and `stock_policy` is still checked under the older unsealed rules for backward compatibility. By contrast, leaving `stock_policy` present while omitting the seal key fails closed.
-5. **Lean-versus-implementation gap:** `VerboundSpec/DecisionCore.lean` is machine-checked as Lean 4 code and compiled to `verbound-decide-lean`. Correspondence between Lean and the running Rust (`tcb-rs`) or Python (`verbound_kernel`) code is checked by differential testing, not by a formal proof.
+5. **Residual implementation & binary gap:** While Verus checks the Rust source of `tcb-rs/src/decision_core.rs` (four Layer 1 decision functions), the `verifier.rs` adapter, remaining `verifier.rs` operations (`verify_ledger_chain`, `verify_ed25519_certificate`, `verify_stock_replenishment`, `verify_stock_ledger`), `json.rs`, `crypto.rs`, `ed25519-dalek`, `main.rs`, the compiled `verbound-tcb` binary (`rustc`/LLVM/linker), and Python `verbound_kernel` remain outside the proof. Cryptographic validity is supplied to `decision_core.rs` as boolean flags/digests, so proving the decision functions does not prove the MAC, SHA-256, or Ed25519 computations.
 6. **In-memory capability and sliding-window budget state:** While irreversible stock caps and the causal ledger persist in SQLite WAL, `ProofVerifier`'s issued/revoked/consumed capability maps and sliding-window budget counters remain in memory.
 7. **`amount_actions` scope:** Policy amount intervals (`[amount_min, amount_max]`) apply only to actions listed in `amount_actions`; actions outside `amount_actions` have unbounded intervals `(-∞, +∞)`.
 8. **Single-registry lease floor:** The lease free-capacity floor is enforced within a single local registry/SQLite database and does not coordinate across distributed hosts.
@@ -92,7 +93,7 @@ All residual risks disclosed in v0.5 remain active in v0.6 and are consolidated 
 
 ---
 
-## 6. Explicitly Out of Scope for v0.6
+## 6. Explicitly Out of Scope for v0.7
 
-- **External cryptographic anchoring / transparency log:** External append-only logs or signed checkpoints held outside the host's unilateral control (with inclusion and consistency verification) are **out of scope for v0.6**. Neither this threat-model document nor the Lean 4 decision core supplies a transparency log or detects host tampering by an attacker who holds the local seal key. Third-party independent trustworthiness without trusting the host, the SQLite file, or a local HMAC secret is not claimed for v0.6.
-- **Formal verification of the running Rust verifier (`tcb-rs`):** Proving the Rust source or binary directly (for example via Verus or Aeneas) is possible later work.
+- **External cryptographic anchoring / transparency log:** External append-only logs or signed checkpoints held outside the host's unilateral control (with inclusion and consistency verification) are **out of scope for v0.7**. Neither this threat-model document, the Verus check of `tcb-rs/src/decision_core.rs`, nor the Lean 4 decision core supplies a transparency log or detects host tampering by an attacker who holds the local seal key. Third-party independent trustworthiness without trusting the host, the SQLite file, or a local HMAC secret is not claimed for v0.7.
+- **End-to-end verification of `verbound-tcb` or the compiled binary:** Proving `json.rs`, `crypto.rs`, `ed25519-dalek`, the `verifier.rs` adapter and ledger/certificate/stock operations, the compiled binary (`rustc`/LLVM/linker), or the Python kernel remains out of scope for v0.7.

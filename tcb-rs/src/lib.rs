@@ -6,6 +6,7 @@
 //! * [\`verifier\`]: capability chains, action proofs, causal ledger, policy lineage.
 
 pub mod crypto;
+pub mod decision_core;
 pub mod json;
 pub mod verifier;
 

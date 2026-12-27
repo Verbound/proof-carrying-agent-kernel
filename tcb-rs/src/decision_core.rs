@@ -1,0 +1,1816 @@
+//! Verbound v0.7 — Verus-checked Rust Layer 1 decision core.
+//!
+//! This module is the sole Layer 1 decision authority called by `verifier.rs`
+//! inside `verbound-tcb` for:
+//! 1. `decide_capability_chain`
+//! 2. `decide_action_proof`
+//! 3. `decide_policy_refinement`
+//! 4. `decide_policy_lineage`
+//!
+//! Scope and residual trusted base:
+//! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`) for
+//!   panic-freedom, termination, and functional soundness of the four decision
+//!   functions above, with zero `admit`, `assume`, or `external_body`.
+//! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) is passed
+//!   in as boolean flags or precomputed digest bytes by `verifier.rs`. Proving
+//!   that those flags are `true` is not a proof that the MAC, digest, or
+//!   signature computation in `crypto.rs` is correct.
+//! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter and remaining
+//!   operations, `crypto.rs`, `ed25519-dalek`, `main.rs`, `rustc`/LLVM/linker,
+//!   Verus/Z3, key storage, SQLite, and the host OS remain in the trusted base.
+
+use vstd::prelude::*;
+
+verus! {
+
+// ===========================================================================
+// 1. Byte-slice equality and set membership (no string interner needed)
+// ===========================================================================
+
+pub open spec fn seq_contains_bytes(list: Seq<Vec<u8>>, target: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < list.len() && (#[trigger] list[i])@ == target
+}
+
+pub open spec fn seq_subset_bytes(sub: Seq<Vec<u8>>, sup: Seq<Vec<u8>>) -> bool {
+    forall|i: int| 0 <= i < sub.len() ==> seq_contains_bytes(sup, (#[trigger] sub[i])@)
+}
+
+pub fn bytes_eq(a: &Vec<u8>, b: &Vec<u8>) -> (res: bool)
+    ensures
+        res <==> (a@ == b@),
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len()
+        invariant
+            0 <= i <= a.len(),
+            a.len() == b.len(),
+            forall|k: int| 0 <= k < i ==> a@[k] == b@[k],
+        decreases a.len() - i,
+    {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    assert(a@ =~= b@);
+    true
+}
+
+pub fn bytes_in_list(target: &Vec<u8>, list: &Vec<Vec<u8>>) -> (res: bool)
+    ensures
+        res <==> seq_contains_bytes(list@, target@),
+{
+    let mut i: usize = 0;
+    while i < list.len()
+        invariant
+            0 <= i <= list.len(),
+            forall|k: int| 0 <= k < i ==> (#[trigger] list@[k])@ != target@,
+        decreases list.len() - i,
+    {
+        if bytes_eq(&list[i], target) {
+            assert(list@[i as int]@ == target@);
+            return true;
+        }
+        i = i + 1;
+    }
+    false
+}
+
+pub fn bytes_subset(sub: &Vec<Vec<u8>>, sup: &Vec<Vec<u8>>) -> (res: Option<usize>)
+    ensures
+        res.is_none() <==> seq_subset_bytes(sub@, sup@),
+        match res {
+            Some(idx) => (idx as int) < sub@.len() && !seq_contains_bytes(sup@, sub@[idx as int]@),
+            None => true,
+        },
+{
+    let mut i: usize = 0;
+    while i < sub.len()
+        invariant
+            0 <= i <= sub.len(),
+            forall|k: int| 0 <= k < i ==> seq_contains_bytes(sup@, (#[trigger] sub@[k])@),
+        decreases sub.len() - i,
+    {
+        if !bytes_in_list(&sub[i], sup) {
+            return Some(i);
+        }
+        i = i + 1;
+    }
+    None
+}
+
+proof fn lemma_seq_subset_refl(xs: Seq<Vec<u8>>)
+    ensures
+        seq_subset_bytes(xs, xs),
+{
+    assert forall|i: int| 0 <= i < xs.len() implies seq_contains_bytes(xs, (#[trigger] xs[i])@) by {
+        assert(xs[i]@ == xs[i]@);
+    }
+}
+
+proof fn lemma_seq_subset_trans(xs: Seq<Vec<u8>>, ys: Seq<Vec<u8>>, zs: Seq<Vec<u8>>)
+    requires
+        seq_subset_bytes(xs, ys),
+        seq_subset_bytes(ys, zs),
+    ensures
+        seq_subset_bytes(xs, zs),
+{
+    assert forall|i: int| 0 <= i < xs.len() implies seq_contains_bytes(zs, (#[trigger] xs[i])@) by {
+        assert(seq_contains_bytes(ys, xs[i]@));
+        let j = choose|j: int| 0 <= j < ys.len() && (#[trigger] ys[j])@ == xs[i]@;
+        assert(seq_contains_bytes(zs, ys[j]@));
+    }
+}
+
+proof fn lemma_contains_subset(xs: Seq<Vec<u8>>, ys: Seq<Vec<u8>>, x: Seq<u8>)
+    requires
+        seq_contains_bytes(xs, x),
+        seq_subset_bytes(xs, ys),
+    ensures
+        seq_contains_bytes(ys, x),
+{
+    let i = choose|i: int| 0 <= i < xs.len() && (#[trigger] xs[i])@ == x;
+    assert(seq_contains_bytes(ys, xs[i]@));
+}
+
+// ===========================================================================
+// 2. Extended arbitrary-precision decimals (ExtDec) and exact ordering
+// ===========================================================================
+
+#[derive(Clone, Debug)]
+pub struct FiniteDec {
+    pub neg: bool,
+    /// Normalized significant ASCII digits ('0'..='9'), empty iff zero.
+    pub digits: Vec<u8>,
+    pub exp: i64,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExtDec {
+    NegInf,
+    Finite(FiniteDec),
+    PosInf,
+}
+
+pub open spec fn dec_is_zero(d: FiniteDec) -> bool {
+    d.digits@.len() == 0
+}
+
+pub open spec fn dec_mag(d: FiniteDec) -> int {
+    d.digits@.len() as int + d.exp as int
+}
+
+pub open spec fn dec_digit_at(d: FiniteDec, i: int) -> u8 {
+    if 0 <= i < d.digits@.len() { d.digits@[i] } else { 48u8 }
+}
+
+pub open spec fn abs_eq_spec(a: FiniteDec, b: FiniteDec) -> bool {
+    if dec_is_zero(a) && dec_is_zero(b) {
+        true
+    } else if dec_is_zero(a) || dec_is_zero(b) {
+        false
+    } else {
+        dec_mag(a) == dec_mag(b)
+            && forall|i: int| 0 <= i ==> dec_digit_at(a, i) == dec_digit_at(b, i)
+    }
+}
+
+pub open spec fn abs_lt_spec(a: FiniteDec, b: FiniteDec) -> bool {
+    if dec_is_zero(a) {
+        !dec_is_zero(b)
+    } else if dec_is_zero(b) {
+        false
+    } else if dec_mag(a) != dec_mag(b) {
+        dec_mag(a) < dec_mag(b)
+    } else {
+        exists|i: int|
+            0 <= i
+                && (forall|j: int| 0 <= j < i ==> dec_digit_at(a, j) == dec_digit_at(b, j))
+                && dec_digit_at(a, i) < dec_digit_at(b, i)
+    }
+}
+
+pub open spec fn finite_le_spec(a: FiniteDec, b: FiniteDec) -> bool {
+    if dec_is_zero(a) && dec_is_zero(b) {
+        true
+    } else if dec_is_zero(a) {
+        !b.neg
+    } else if dec_is_zero(b) {
+        a.neg
+    } else if a.neg && !b.neg {
+        true
+    } else if !a.neg && b.neg {
+        false
+    } else if !a.neg && !b.neg {
+        abs_lt_spec(a, b) || abs_eq_spec(a, b)
+    } else {
+        abs_lt_spec(b, a) || abs_eq_spec(a, b)
+    }
+}
+
+pub open spec fn ext_dec_le_spec(a: ExtDec, b: ExtDec) -> bool {
+    match (a, b) {
+        (ExtDec::NegInf, _) => true,
+        (_, ExtDec::PosInf) => true,
+        (ExtDec::PosInf, _) => false,
+        (_, ExtDec::NegInf) => false,
+        (ExtDec::Finite(fa), ExtDec::Finite(fb)) => finite_le_spec(fa, fb),
+    }
+}
+
+pub open spec fn ext_dec_is_neg_spec(a: ExtDec) -> bool {
+    match a {
+        ExtDec::NegInf => true,
+        ExtDec::PosInf => false,
+        ExtDec::Finite(fa) => fa.neg && !dec_is_zero(fa),
+    }
+}
+
+proof fn lemma_abs_eq_refl(a: FiniteDec)
+    ensures
+        abs_eq_spec(a, a),
+{
+}
+
+proof fn lemma_abs_eq_sym(a: FiniteDec, b: FiniteDec)
+    requires
+        abs_eq_spec(a, b),
+    ensures
+        abs_eq_spec(b, a),
+{
+}
+
+proof fn lemma_abs_eq_trans(a: FiniteDec, b: FiniteDec, c: FiniteDec)
+    requires
+        abs_eq_spec(a, b),
+        abs_eq_spec(b, c),
+    ensures
+        abs_eq_spec(a, c),
+{
+}
+
+proof fn lemma_abs_lt_trans(a: FiniteDec, b: FiniteDec, c: FiniteDec)
+    requires
+        abs_lt_spec(a, b),
+        abs_lt_spec(b, c),
+    ensures
+        abs_lt_spec(a, c),
+{
+    if dec_is_zero(a) {
+    } else if dec_mag(a) == dec_mag(b) && dec_mag(b) == dec_mag(c) {
+        let i1 = choose|i: int|
+            0 <= i
+                && (forall|j: int| 0 <= j < i ==> dec_digit_at(a, j) == dec_digit_at(b, j))
+                && dec_digit_at(a, i) < dec_digit_at(b, i);
+        let i2 = choose|i: int|
+            0 <= i
+                && (forall|j: int| 0 <= j < i ==> dec_digit_at(b, j) == dec_digit_at(c, j))
+                && dec_digit_at(b, i) < dec_digit_at(c, i);
+        if i1 <= i2 {
+            assert(forall|j: int| 0 <= j < i1 ==> dec_digit_at(a, j) == dec_digit_at(c, j));
+            assert(dec_digit_at(a, i1) < dec_digit_at(c, i1));
+        } else {
+            assert(forall|j: int| 0 <= j < i2 ==> dec_digit_at(a, j) == dec_digit_at(c, j));
+            assert(dec_digit_at(a, i2) < dec_digit_at(c, i2));
+        }
+    }
+}
+
+proof fn lemma_abs_lt_eq_trans(a: FiniteDec, b: FiniteDec, c: FiniteDec)
+    requires
+        abs_lt_spec(a, b),
+        abs_eq_spec(b, c),
+    ensures
+        abs_lt_spec(a, c),
+{
+    if !dec_is_zero(a) && dec_mag(a) == dec_mag(b) {
+        let i1 = choose|i: int|
+            0 <= i
+                && (forall|j: int| 0 <= j < i ==> dec_digit_at(a, j) == dec_digit_at(b, j))
+                && dec_digit_at(a, i) < dec_digit_at(b, i);
+        assert(forall|j: int| 0 <= j < i1 ==> dec_digit_at(a, j) == dec_digit_at(c, j));
+        assert(dec_digit_at(a, i1) < dec_digit_at(c, i1));
+    }
+}
+
+proof fn lemma_abs_eq_lt_trans(a: FiniteDec, b: FiniteDec, c: FiniteDec)
+    requires
+        abs_eq_spec(a, b),
+        abs_lt_spec(b, c),
+    ensures
+        abs_lt_spec(a, c),
+{
+    if !dec_is_zero(a) && dec_mag(b) == dec_mag(c) {
+        let i2 = choose|i: int|
+            0 <= i
+                && (forall|j: int| 0 <= j < i ==> dec_digit_at(b, j) == dec_digit_at(c, j))
+                && dec_digit_at(b, i) < dec_digit_at(c, i);
+        assert(forall|j: int| 0 <= j < i2 ==> dec_digit_at(a, j) == dec_digit_at(c, j));
+        assert(dec_digit_at(a, i2) < dec_digit_at(c, i2));
+    }
+}
+
+pub proof fn lemma_ext_dec_le_refl(x: ExtDec)
+    ensures
+        ext_dec_le_spec(x, x),
+{
+    match x {
+        ExtDec::Finite(f) => lemma_abs_eq_refl(f),
+        _ => {}
+    }
+}
+
+pub proof fn lemma_ext_dec_le_trans(a: ExtDec, b: ExtDec, c: ExtDec)
+    requires
+        ext_dec_le_spec(a, b),
+        ext_dec_le_spec(b, c),
+    ensures
+        ext_dec_le_spec(a, c),
+{
+    match (a, b, c) {
+        (ExtDec::Finite(fa), ExtDec::Finite(fb), ExtDec::Finite(fc)) => {
+            if !dec_is_zero(fa) && !dec_is_zero(fb) && !dec_is_zero(fc) {
+                if !fa.neg && !fb.neg && !fc.neg {
+                    if abs_lt_spec(fa, fb) && abs_lt_spec(fb, fc) {
+                        lemma_abs_lt_trans(fa, fb, fc);
+                    } else if abs_lt_spec(fa, fb) && abs_eq_spec(fb, fc) {
+                        lemma_abs_lt_eq_trans(fa, fb, fc);
+                    } else if abs_eq_spec(fa, fb) && abs_lt_spec(fb, fc) {
+                        lemma_abs_eq_lt_trans(fa, fb, fc);
+                    } else {
+                        lemma_abs_eq_trans(fa, fb, fc);
+                    }
+                } else if fa.neg && fb.neg && fc.neg {
+                    if abs_lt_spec(fc, fb) && abs_lt_spec(fb, fa) {
+                        lemma_abs_lt_trans(fc, fb, fa);
+                    } else if abs_lt_spec(fc, fb) && abs_eq_spec(fb, fa) {
+                        lemma_abs_eq_sym(fa, fb);
+                        lemma_abs_lt_eq_trans(fc, fb, fa);
+                    } else if abs_eq_spec(fc, fb) && abs_lt_spec(fb, fa) {
+                        lemma_abs_eq_sym(fb, fc);
+                        lemma_abs_eq_lt_trans(fc, fb, fa);
+                    } else {
+                        lemma_abs_eq_trans(fa, fb, fc);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn abs_le_exec(a: &FiniteDec, b: &FiniteDec) -> (res: bool)
+    ensures
+        res <==> (abs_lt_spec(*a, *b) || abs_eq_spec(*a, *b)),
+{
+    if a.digits.len() == 0 {
+        return true;
+    }
+    if b.digits.len() == 0 {
+        return false;
+    }
+    // Use i128 for magnitude so (digits.len() as i128) + (exp as i128) cannot overflow.
+    let mag_a: i128 = (a.digits.len() as i128) + (a.exp as i128);
+    let mag_b: i128 = (b.digits.len() as i128) + (b.exp as i128);
+    if mag_a < mag_b {
+        return true;
+    }
+    if mag_a > mag_b {
+        return false;
+    }
+    let n: usize = if a.digits.len() >= b.digits.len() { a.digits.len() } else { b.digits.len() };
+    let mut i: usize = 0;
+    while i < n
+        invariant
+            0 <= i <= n,
+            n >= a.digits@.len(),
+            n >= b.digits@.len(),
+            a.digits@.len() > 0,
+            b.digits@.len() > 0,
+            dec_mag(*a) == dec_mag(*b),
+            forall|j: int| 0 <= j < i ==> dec_digit_at(*a, j) == dec_digit_at(*b, j),
+        decreases n - i,
+    {
+        let da: u8 = if i < a.digits.len() { a.digits[i] } else { 48u8 };
+        let db: u8 = if i < b.digits.len() { b.digits[i] } else { 48u8 };
+        if da < db {
+            assert(dec_digit_at(*a, i as int) < dec_digit_at(*b, i as int));
+            return true;
+        }
+        if da > db {
+            assert(!abs_eq_spec(*a, *b)) by {
+                assert(dec_digit_at(*a, i as int) != dec_digit_at(*b, i as int));
+            }
+            assert(!abs_lt_spec(*a, *b)) by {
+                if abs_lt_spec(*a, *b) {
+                    let k = choose|k: int|
+                        0 <= k
+                            && (forall|j: int| 0 <= j < k ==> dec_digit_at(*a, j) == dec_digit_at(*b, j))
+                            && dec_digit_at(*a, k) < dec_digit_at(*b, k);
+                    if k < i as int {
+                        assert(dec_digit_at(*a, k) == dec_digit_at(*b, k));
+                    } else if k == i as int {
+                        assert(dec_digit_at(*a, k) > dec_digit_at(*b, k));
+                    } else {
+                        assert(dec_digit_at(*a, i as int) == dec_digit_at(*b, i as int));
+                    }
+                }
+            }
+            return false;
+        }
+        i = i + 1;
+    }
+    assert(forall|j: int| 0 <= j ==> dec_digit_at(*a, j) == dec_digit_at(*b, j)) by {
+        assert forall|j: int| 0 <= j implies dec_digit_at(*a, j) == dec_digit_at(*b, j) by {
+            if j < n as int {
+            } else {
+                assert(dec_digit_at(*a, j) == 48u8);
+                assert(dec_digit_at(*b, j) == 48u8);
+            }
+        }
+    }
+    true
+}
+
+pub fn ext_dec_le(a: &ExtDec, b: &ExtDec) -> (res: bool)
+    ensures
+        res <==> ext_dec_le_spec(*a, *b),
+{
+    match (a, b) {
+        (ExtDec::NegInf, _) => true,
+        (_, ExtDec::PosInf) => true,
+        (ExtDec::PosInf, _) => false,
+        (_, ExtDec::NegInf) => false,
+        (ExtDec::Finite(fa), ExtDec::Finite(fb)) => {
+            let az = fa.digits.len() == 0;
+            let bz = fb.digits.len() == 0;
+            if az && bz {
+                true
+            } else if az {
+                !fb.neg
+            } else if bz {
+                fa.neg
+            } else if fa.neg && !fb.neg {
+                true
+            } else if !fa.neg && fb.neg {
+                false
+            } else if !fa.neg && !fb.neg {
+                abs_le_exec(fa, fb)
+            } else {
+                let r = abs_le_exec(fb, fa);
+                proof {
+                    if abs_eq_spec(*fb, *fa) {
+                        lemma_abs_eq_sym(*fb, *fa);
+                    }
+                    if abs_eq_spec(*fa, *fb) {
+                        lemma_abs_eq_sym(*fa, *fb);
+                    }
+                }
+                r
+            }
+        }
+    }
+}
+
+pub fn ext_dec_is_negative(a: &ExtDec) -> (res: bool)
+    ensures
+        res <==> ext_dec_is_neg_spec(*a),
+{
+    match a {
+        ExtDec::NegInf => true,
+        ExtDec::PosInf => false,
+        ExtDec::Finite(fa) => fa.neg && fa.digits.len() > 0,
+    }
+}
+
+// ===========================================================================
+// 3. Optional bounds and capability attenuation
+// ===========================================================================
+
+pub open spec fn opt_dec_le_spec(child: Option<ExtDec>, parent: Option<ExtDec>) -> bool {
+    match parent {
+        None => true,
+        Some(pm) => match child {
+            None => false,
+            Some(cm) => ext_dec_le_spec(cm, pm),
+        },
+    }
+}
+
+pub open spec fn opt_i64_le_spec(child: Option<i64>, parent: Option<i64>) -> bool {
+    match parent {
+        None => true,
+        Some(pe) => match child {
+            None => false,
+            Some(ce) => ce <= pe,
+        },
+    }
+}
+
+proof fn lemma_opt_dec_le_refl(x: Option<ExtDec>)
+    ensures
+        opt_dec_le_spec(x, x),
+{
+    match x {
+        Some(v) => lemma_ext_dec_le_refl(v),
+        None => {}
+    }
+}
+
+proof fn lemma_opt_dec_le_trans(a: Option<ExtDec>, b: Option<ExtDec>, c: Option<ExtDec>)
+    requires
+        opt_dec_le_spec(a, b),
+        opt_dec_le_spec(b, c),
+    ensures
+        opt_dec_le_spec(a, c),
+{
+    match (a, b, c) {
+        (Some(va), Some(vb), Some(vc)) => lemma_ext_dec_le_trans(va, vb, vc),
+        _ => {}
+    }
+}
+
+proof fn lemma_opt_i64_le_refl(x: Option<i64>)
+    ensures
+        opt_i64_le_spec(x, x),
+{
+}
+
+proof fn lemma_opt_i64_le_trans(a: Option<i64>, b: Option<i64>, c: Option<i64>)
+    requires
+        opt_i64_le_spec(a, b),
+        opt_i64_le_spec(b, c),
+    ensures
+        opt_i64_le_spec(a, c),
+{
+}
+
+#[derive(Clone, Debug)]
+pub struct CapTokenInput {
+    pub token_id: Vec<u8>,
+    pub parent_token_id: Option<Vec<u8>>,
+    pub holder: Vec<u8>,
+    pub actions: Vec<Vec<u8>>,
+    pub resources: Vec<Vec<u8>>,
+    pub recipients: Vec<Vec<u8>>,
+    pub max_amount: Option<ExtDec>,
+    pub expires_at: Option<i64>,
+    pub single_use: bool,
+    /// Precomputed SHA-256 digest bytes (hex UTF-8) from verifier.rs.
+    pub cap_digest: Vec<u8>,
+    /// Precomputed MAC validity flag from verifier.rs (true if secret=None or MAC matches).
+    pub mac_valid: bool,
+    /// True if token carried a mac field (or secret=None); used for error formatting.
+    pub has_mac: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CapReason {
+    DuplicateTokenId { idx: usize },
+    UnknownLeaf,
+    InvalidMac { idx: usize, is_leaf: bool, has_mac: bool },
+    Consumed,
+    Cycle,
+    Revoked { idx: usize, is_leaf: bool },
+    Expired { idx: usize, expires_at: i64 },
+    MissingParent { child_idx: usize },
+    ActionsExceedParent { child_idx: usize, parent_idx: usize },
+    ResourcesExceedParent { child_idx: usize, parent_idx: usize },
+    RecipientsExceedParent { child_idx: usize, parent_idx: usize },
+    MaxAmountExceedsParent { child_idx: usize, parent_idx: usize },
+    NegativeMaxAmount { idx: usize },
+    ExpiresExceedsParent { child_idx: usize, parent_idx: usize },
+    WidensSingleUse { child_idx: usize, parent_idx: usize },
+}
+
+pub open spec fn not_expired_spec(now: i64, c: CapTokenInput) -> bool {
+    match c.expires_at {
+        None => true,
+        Some(e) => now <= e,
+    }
+}
+
+pub open spec fn cap_attenuated_by_spec(child: CapTokenInput, parent: CapTokenInput) -> bool {
+    seq_subset_bytes(child.actions@, parent.actions@)
+        && seq_subset_bytes(child.resources@, parent.resources@)
+        && seq_subset_bytes(child.recipients@, parent.recipients@)
+        && opt_dec_le_spec(child.max_amount, parent.max_amount)
+        && opt_i64_le_spec(child.expires_at, parent.expires_at)
+        && (parent.single_use ==> child.single_use)
+}
+
+proof fn lemma_cap_attenuated_refl(c: CapTokenInput)
+    ensures
+        cap_attenuated_by_spec(c, c),
+{
+    lemma_seq_subset_refl(c.actions@);
+    lemma_seq_subset_refl(c.resources@);
+    lemma_seq_subset_refl(c.recipients@);
+    lemma_opt_dec_le_refl(c.max_amount);
+    lemma_opt_i64_le_refl(c.expires_at);
+}
+
+proof fn lemma_cap_attenuated_trans(a: CapTokenInput, b: CapTokenInput, c: CapTokenInput)
+    requires
+        cap_attenuated_by_spec(a, b),
+        cap_attenuated_by_spec(b, c),
+    ensures
+        cap_attenuated_by_spec(a, c),
+{
+    lemma_seq_subset_trans(a.actions@, b.actions@, c.actions@);
+    lemma_seq_subset_trans(a.resources@, b.resources@, c.resources@);
+    lemma_seq_subset_trans(a.recipients@, b.recipients@, c.recipients@);
+    lemma_opt_dec_le_trans(a.max_amount, b.max_amount, c.max_amount);
+    lemma_opt_i64_le_trans(a.expires_at, b.expires_at, c.expires_at);
+}
+
+pub open spec fn no_duplicate_cap_ids_spec(caps: Seq<CapTokenInput>) -> bool {
+    forall|i: int, j: int|
+        0 <= i < j < caps.len() ==> (#[trigger] caps[i]).token_id@ != (#[trigger] caps[j]).token_id@
+}
+
+pub open spec fn valid_chain_for_id_spec(
+    caps: Seq<CapTokenInput>,
+    target_id: Seq<u8>,
+    now: i64,
+    revoked: Seq<Vec<u8>>,
+    consumed: Seq<Vec<u8>>,
+) -> bool {
+    exists|leaf_idx: int, root_idx: int|
+        0 <= leaf_idx < caps.len()
+            && 0 <= root_idx < caps.len()
+            && caps[leaf_idx].token_id@ == target_id
+            && !seq_contains_bytes(consumed, target_id)
+            && !seq_contains_bytes(revoked, caps[leaf_idx].token_id@)
+            && not_expired_spec(now, caps[leaf_idx])
+            && caps[leaf_idx].mac_valid
+            && caps[root_idx].parent_token_id.is_none()
+            && !seq_contains_bytes(revoked, caps[root_idx].token_id@)
+            && not_expired_spec(now, caps[root_idx])
+            && caps[root_idx].mac_valid
+            && cap_attenuated_by_spec(caps[leaf_idx], caps[root_idx])
+}
+
+spec fn count_false(v: Seq<bool>) -> nat
+    decreases v.len(),
+{
+    if v.len() == 0 {
+        0nat
+    } else {
+        (if !v.last() { 1nat } else { 0nat }) + count_false(v.drop_last())
+    }
+}
+
+proof fn lemma_count_false_all_false(v: Seq<bool>)
+    requires
+        forall|i: int| 0 <= i < v.len() ==> !v[i],
+    ensures
+        count_false(v) == v.len(),
+    decreases v.len(),
+{
+    if v.len() > 0 {
+        lemma_count_false_all_false(v.drop_last());
+    }
+}
+
+proof fn lemma_count_false_update_true(v: Seq<bool>, idx: int)
+    requires
+        0 <= idx < v.len(),
+        !v[idx],
+    ensures
+        count_false(v) >= 1,
+        count_false(v.update(idx, true)) == count_false(v) - 1,
+    decreases v.len(),
+{
+    let n = v.len();
+    let v2 = v.update(idx, true);
+    if idx == n - 1 {
+        assert(v2.drop_last() =~= v.drop_last());
+    } else {
+        assert(v2.drop_last() =~= v.drop_last().update(idx, true));
+        assert(v2.last() == v.last());
+        lemma_count_false_update_true(v.drop_last(), idx);
+    }
+}
+
+fn find_cap_idx(caps: &Vec<CapTokenInput>, id: &Vec<u8>) -> (res: Option<usize>)
+    ensures
+        match res {
+            Some(idx) => (idx as int) < caps@.len() && caps@[idx as int].token_id@ == id@,
+            None => forall|k: int| 0 <= k < caps@.len() ==> (#[trigger] caps@[k]).token_id@ != id@,
+        },
+{
+    let mut i: usize = 0;
+    while i < caps.len()
+        invariant
+            0 <= i <= caps.len(),
+            forall|k: int| 0 <= k < i ==> (#[trigger] caps@[k]).token_id@ != id@,
+        decreases caps.len() - i,
+    {
+        if bytes_eq(&caps[i].token_id, id) {
+            return Some(i);
+        }
+        i = i + 1;
+    }
+    None
+}
+
+fn decide_chain_from_idx(
+    caps: &Vec<CapTokenInput>,
+    leaf_idx: usize,
+    now: i64,
+    revoked: &Vec<Vec<u8>>,
+    consumed: &Vec<Vec<u8>>,
+    reasons: &mut Vec<CapReason>,
+)
+    requires
+        (leaf_idx as int) < caps@.len(),
+    ensures
+        final(reasons)@.len() >= old(reasons)@.len(),
+        final(reasons)@.len() == 0 ==> valid_chain_for_id_spec(
+            caps@,
+            caps@[leaf_idx as int].token_id@,
+            now,
+            revoked@,
+            consumed@,
+        ),
+{
+    let leaf = &caps[leaf_idx];
+    if !leaf.mac_valid {
+        reasons.push(CapReason::InvalidMac { idx: leaf_idx, is_leaf: true, has_mac: leaf.has_mac });
+    }
+    if bytes_in_list(&leaf.token_id, consumed) {
+        reasons.push(CapReason::Consumed);
+    }
+
+    let n = caps.len();
+    let mut visited: Vec<bool> = Vec::new();
+    let mut vi: usize = 0;
+    while vi < n
+        invariant
+            0 <= vi <= n,
+            n == caps@.len(),
+            visited@.len() == vi,
+            forall|k: int| 0 <= k < vi ==> !visited@[k],
+        decreases n - vi,
+    {
+        visited.push(false);
+        vi = vi + 1;
+    }
+    proof {
+        lemma_count_false_all_false(visited@);
+    }
+
+    let mut cur_idx: usize = leaf_idx;
+    let mut remaining: usize = n;
+    let ghost mut reached_root: bool = false;
+    let ghost mut root_idx: usize = leaf_idx;
+
+    proof {
+        lemma_cap_attenuated_refl(caps@[leaf_idx as int]);
+    }
+
+    loop
+        invariant
+            (leaf_idx as int) < caps@.len(),
+            (cur_idx as int) < caps@.len(),
+            (root_idx as int) < caps@.len(),
+            visited@.len() == caps@.len(),
+            remaining as nat == count_false(visited@),
+            reasons@.len() >= old(reasons)@.len(),
+            reasons@.len() == 0 ==> !seq_contains_bytes(consumed@, caps@[leaf_idx as int].token_id@),
+            reasons@.len() == 0 ==> caps@[leaf_idx as int].mac_valid,
+            reasons@.len() == 0 ==> cap_attenuated_by_spec(caps@[leaf_idx as int], caps@[cur_idx as int]),
+            (reasons@.len() == 0 && cur_idx != leaf_idx) ==> (
+                !seq_contains_bytes(revoked@, caps@[leaf_idx as int].token_id@)
+                    && not_expired_spec(now, caps@[leaf_idx as int])
+            ),
+            (reasons@.len() == 0 && reached_root) ==> (
+                caps@[root_idx as int].parent_token_id.is_none()
+                    && !seq_contains_bytes(revoked@, caps@[leaf_idx as int].token_id@)
+                    && not_expired_spec(now, caps@[leaf_idx as int])
+                    && !seq_contains_bytes(revoked@, caps@[root_idx as int].token_id@)
+                    && not_expired_spec(now, caps@[root_idx as int])
+                    && caps@[root_idx as int].mac_valid
+                    && cap_attenuated_by_spec(caps@[leaf_idx as int], caps@[root_idx as int])
+            ),
+        ensures
+            reasons@.len() >= old(reasons)@.len(),
+            reasons@.len() == 0 ==> reached_root,
+            (reasons@.len() == 0 && reached_root) ==> (
+                caps@[root_idx as int].parent_token_id.is_none()
+                    && !seq_contains_bytes(consumed@, caps@[leaf_idx as int].token_id@)
+                    && !seq_contains_bytes(revoked@, caps@[leaf_idx as int].token_id@)
+                    && not_expired_spec(now, caps@[leaf_idx as int])
+                    && caps@[leaf_idx as int].mac_valid
+                    && !seq_contains_bytes(revoked@, caps@[root_idx as int].token_id@)
+                    && not_expired_spec(now, caps@[root_idx as int])
+                    && caps@[root_idx as int].mac_valid
+                    && cap_attenuated_by_spec(caps@[leaf_idx as int], caps@[root_idx as int])
+            ),
+        decreases remaining,
+    {
+        if visited[cur_idx] {
+            reasons.push(CapReason::Cycle);
+            break;
+        }
+        proof {
+            lemma_count_false_update_true(visited@, cur_idx as int);
+        }
+        visited.set(cur_idx, true);
+        remaining = remaining - 1;
+
+        let cur = &caps[cur_idx];
+        if bytes_in_list(&cur.token_id, revoked) {
+            reasons.push(CapReason::Revoked { idx: cur_idx, is_leaf: cur_idx == leaf_idx });
+        }
+        match cur.expires_at {
+            Some(e) => {
+                if now > e {
+                    reasons.push(CapReason::Expired { idx: cur_idx, expires_at: e });
+                }
+            }
+            None => {}
+        }
+        if cur_idx != leaf_idx && !cur.mac_valid {
+            reasons.push(CapReason::InvalidMac { idx: cur_idx, is_leaf: false, has_mac: cur.has_mac });
+        }
+
+        match &cur.parent_token_id {
+            None => {
+                proof {
+                    reached_root = true;
+                    root_idx = cur_idx;
+                }
+                break;
+            }
+            Some(pid) => {
+                match find_cap_idx(caps, pid) {
+                    None => {
+                        reasons.push(CapReason::MissingParent { child_idx: cur_idx });
+                        break;
+                    }
+                    Some(parent_idx) => {
+                        if !visited[parent_idx] {
+                            let parent = &caps[parent_idx];
+                            if bytes_subset(&cur.actions, &parent.actions).is_some() {
+                                reasons.push(CapReason::ActionsExceedParent { child_idx: cur_idx, parent_idx });
+                            }
+                            if bytes_subset(&cur.resources, &parent.resources).is_some() {
+                                reasons.push(CapReason::ResourcesExceedParent { child_idx: cur_idx, parent_idx });
+                            }
+                            if bytes_subset(&cur.recipients, &parent.recipients).is_some() {
+                                reasons.push(CapReason::RecipientsExceedParent { child_idx: cur_idx, parent_idx });
+                            }
+                            match (&parent.max_amount, &cur.max_amount) {
+                                (Some(pmax), Some(cmax)) => {
+                                    if !ext_dec_le(cmax, pmax) {
+                                        reasons.push(CapReason::MaxAmountExceedsParent { child_idx: cur_idx, parent_idx });
+                                    }
+                                }
+                                (Some(_), None) => {
+                                    reasons.push(CapReason::MaxAmountExceedsParent { child_idx: cur_idx, parent_idx });
+                                }
+                                _ => {}
+                            }
+                            match &cur.max_amount {
+                                Some(cmax) => {
+                                    if ext_dec_is_negative(cmax) {
+                                        reasons.push(CapReason::NegativeMaxAmount { idx: cur_idx });
+                                    }
+                                }
+                                None => {}
+                            }
+                            match (parent.expires_at, cur.expires_at) {
+                                (Some(pe), Some(ce)) => {
+                                    if ce > pe {
+                                        reasons.push(CapReason::ExpiresExceedsParent { child_idx: cur_idx, parent_idx });
+                                    }
+                                }
+                                (Some(_), None) => {
+                                    reasons.push(CapReason::ExpiresExceedsParent { child_idx: cur_idx, parent_idx });
+                                }
+                                _ => {}
+                            }
+                            if parent.single_use && !cur.single_use {
+                                reasons.push(CapReason::WidensSingleUse { child_idx: cur_idx, parent_idx });
+                            }
+                            proof {
+                                if reasons@.len() == 0 {
+                                    assert(cap_attenuated_by_spec(caps@[cur_idx as int], caps@[parent_idx as int]));
+                                    lemma_cap_attenuated_trans(
+                                        caps@[leaf_idx as int],
+                                        caps@[cur_idx as int],
+                                        caps@[parent_idx as int],
+                                    );
+                                }
+                            }
+                        } else {
+                            // Next iteration will hit visited[parent_idx] == true and push Cycle.
+                            reasons.push(CapReason::Cycle);
+                            break;
+                        }
+                        cur_idx = parent_idx;
+                    }
+                }
+            }
+        }
+    }
+
+    proof {
+        if reasons@.len() == 0 {
+            assert(reached_root);
+            assert(valid_chain_for_id_spec(
+                caps@,
+                caps@[leaf_idx as int].token_id@,
+                now,
+                revoked@,
+                consumed@,
+            ));
+        }
+    }
+}
+
+/// Decision Function 1: Verify capability chains, duplicate-ID rejection,
+/// cycle rejection, revocation, consumption, expiry, attenuation, and MAC flags.
+pub fn decide_capability_chain(
+    caps: &Vec<CapTokenInput>,
+    leaf_id: Option<&Vec<u8>>,
+    now: i64,
+    revoked: &Vec<Vec<u8>>,
+    consumed: &Vec<Vec<u8>>,
+) -> (reasons: Vec<CapReason>)
+    ensures
+        reasons@.len() == 0 ==> no_duplicate_cap_ids_spec(caps@),
+        reasons@.len() == 0 ==> match leaf_id {
+            Some(lid) => valid_chain_for_id_spec(caps@, lid@, now, revoked@, consumed@),
+            None => forall|k: int|
+                0 <= k < caps@.len() ==> valid_chain_for_id_spec(
+                    caps@,
+                    (#[trigger] caps@[k]).token_id@,
+                    now,
+                    revoked@,
+                    consumed@,
+                ),
+        },
+{
+    let mut reasons: Vec<CapReason> = Vec::new();
+
+    // Check duplicate token_ids.
+    let mut j: usize = 0;
+    while j < caps.len()
+        invariant
+            0 <= j <= caps.len(),
+            reasons@.len() == 0 ==> forall|a: int, b: int|
+                0 <= a < b < j ==> (#[trigger] caps@[a]).token_id@ != (#[trigger] caps@[b]).token_id@,
+        decreases caps.len() - j,
+    {
+        let mut i: usize = 0;
+        let mut dup = false;
+        while i < j && !dup
+            invariant
+                0 <= i <= j < caps.len(),
+                !dup ==> forall|a: int| 0 <= a < i ==> (#[trigger] caps@[a]).token_id@ != caps@[j as int].token_id@,
+            decreases j - i,
+        {
+            if bytes_eq(&caps[i].token_id, &caps[j].token_id) {
+                dup = true;
+            }
+            i = i + 1;
+        }
+        if dup {
+            reasons.push(CapReason::DuplicateTokenId { idx: j });
+        }
+        proof {
+            if reasons@.len() == 0 {
+                assert(!dup);
+                assert forall|a: int, b: int| 0 <= a < b < (j as int) + 1
+                    implies (#[trigger] caps@[a]).token_id@ != (#[trigger] caps@[b]).token_id@ by {
+                    if b < j as int {
+                    } else {
+                        assert(b == j as int);
+                        assert(0 <= a < j as int);
+                    }
+                }
+            }
+        }
+        j = j + 1;
+    }
+
+    match leaf_id {
+        Some(lid) => {
+            match find_cap_idx(caps, lid) {
+                None => {
+                    reasons.push(CapReason::UnknownLeaf);
+                }
+                Some(idx) => {
+                    decide_chain_from_idx(caps, idx, now, revoked, consumed, &mut reasons);
+                }
+            }
+        }
+        None => {
+            let ghost no_dups = no_duplicate_cap_ids_spec(caps@);
+            let mut k: usize = 0;
+            while k < caps.len()
+                invariant
+                    0 <= k <= caps.len(),
+                    reasons@.len() == 0 ==> no_dups,
+                    reasons@.len() == 0 ==> forall|m: int|
+                        0 <= m < k ==> valid_chain_for_id_spec(
+                            caps@,
+                            (#[trigger] caps@[m]).token_id@,
+                            now,
+                            revoked@,
+                            consumed@,
+                        ),
+                decreases caps.len() - k,
+            {
+                let ghost prev_ok = reasons@.len() == 0;
+                decide_chain_from_idx(caps, k, now, revoked, consumed, &mut reasons);
+                proof {
+                    if reasons@.len() == 0 {
+                        assert(prev_ok);
+                        assert(valid_chain_for_id_spec(caps@, caps@[k as int].token_id@, now, revoked@, consumed@));
+                    }
+                }
+                k = k + 1;
+            }
+        }
+    }
+
+    reasons
+}
+
+// ===========================================================================
+// 4. Decision Function 2: Action Proof
+// ===========================================================================
+
+#[derive(Clone, Debug)]
+pub struct ActionProofInput {
+    pub has_action: bool,
+    pub action: Vec<u8>,
+    pub agent_id: Vec<u8>,
+    pub capability_id: Vec<u8>,
+    pub capability_digest: Vec<u8>,
+    pub secret_provided: bool,
+    pub proof_has_mac: bool,
+    pub proof_mac_valid: bool,
+    pub policy_digest_match: bool,
+    pub state_root_match: bool,
+    pub history_hash_match: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProofReason {
+    SecretNotProvided,
+    MissingMac,
+    InvalidMac,
+    PolicyDigestMismatch,
+    StateRootMismatch,
+    HistoryHashMismatch,
+    UnknownCapability,
+    Cap(CapReason),
+    HolderMismatch { cap_idx: usize },
+    ActionNotGranted,
+    CapabilityDigestMismatch,
+}
+
+/// Decision Function 2: Verify an ActionProof's bindings and its capability chain.
+pub fn decide_action_proof(
+    proof: &ActionProofInput,
+    caps: &Vec<CapTokenInput>,
+    now: i64,
+    revoked: &Vec<Vec<u8>>,
+    consumed: &Vec<Vec<u8>>,
+) -> (reasons: Vec<ProofReason>)
+    ensures
+        reasons@.len() == 0 ==> (
+            proof.secret_provided
+                && proof.proof_has_mac
+                && proof.proof_mac_valid
+                && proof.policy_digest_match
+                && proof.state_root_match
+                && proof.history_hash_match
+                && no_duplicate_cap_ids_spec(caps@)
+                && exists|leaf_idx: int, root_idx: int|
+                    0 <= leaf_idx < caps@.len()
+                        && 0 <= root_idx < caps@.len()
+                        && caps@[leaf_idx].token_id@ == proof.capability_id@
+                        && caps@[leaf_idx].holder@ == proof.agent_id@
+                        && (proof.has_action ==> seq_contains_bytes(caps@[leaf_idx].actions@, proof.action@))
+                        && (proof.has_action ==> seq_contains_bytes(caps@[root_idx].actions@, proof.action@))
+                        && caps@[leaf_idx].cap_digest@ == proof.capability_digest@
+                        && !seq_contains_bytes(consumed@, proof.capability_id@)
+                        && !seq_contains_bytes(revoked@, caps@[leaf_idx].token_id@)
+                        && not_expired_spec(now, caps@[leaf_idx])
+                        && caps@[leaf_idx].mac_valid
+                        && caps@[root_idx].parent_token_id.is_none()
+                        && !seq_contains_bytes(revoked@, caps@[root_idx].token_id@)
+                        && not_expired_spec(now, caps@[root_idx])
+                        && caps@[root_idx].mac_valid
+                        && cap_attenuated_by_spec(caps@[leaf_idx], caps@[root_idx])
+        ),
+{
+    let mut reasons: Vec<ProofReason> = Vec::new();
+
+    if !proof.secret_provided {
+        reasons.push(ProofReason::SecretNotProvided);
+    } else if !proof.proof_has_mac {
+        reasons.push(ProofReason::MissingMac);
+    } else if !proof.proof_mac_valid {
+        reasons.push(ProofReason::InvalidMac);
+    }
+
+    if !proof.policy_digest_match {
+        reasons.push(ProofReason::PolicyDigestMismatch);
+    }
+    if !proof.state_root_match {
+        reasons.push(ProofReason::StateRootMismatch);
+    }
+    if !proof.history_hash_match {
+        reasons.push(ProofReason::HistoryHashMismatch);
+    }
+
+    match find_cap_idx(caps, &proof.capability_id) {
+        None => {
+            reasons.push(ProofReason::UnknownCapability);
+        }
+        Some(cap_idx) => {
+            let cap_reasons = decide_capability_chain(
+                caps,
+                Some(&proof.capability_id),
+                now,
+                revoked,
+                consumed,
+            );
+            let mut i: usize = 0;
+            while i < cap_reasons.len()
+                invariant
+                    0 <= i <= cap_reasons@.len(),
+                    reasons@.len() == 0 ==> i == 0,
+                    i > 0 ==> reasons@.len() > 0,
+                    reasons@.len() == 0 ==> (
+                        proof.secret_provided
+                            && proof.proof_has_mac
+                            && proof.proof_mac_valid
+                            && proof.policy_digest_match
+                            && proof.state_root_match
+                            && proof.history_hash_match
+                    ),
+                decreases cap_reasons@.len() - i,
+            {
+                reasons.push(ProofReason::Cap(cap_reasons[i].clone()));
+                i = i + 1;
+            }
+
+            let co = &caps[cap_idx];
+            if !bytes_eq(&co.holder, &proof.agent_id) {
+                reasons.push(ProofReason::HolderMismatch { cap_idx });
+            }
+            if proof.has_action && !bytes_in_list(&proof.action, &co.actions) {
+                reasons.push(ProofReason::ActionNotGranted);
+            }
+            if !bytes_eq(&co.cap_digest, &proof.capability_digest) {
+                reasons.push(ProofReason::CapabilityDigestMismatch);
+            }
+
+            proof {
+                if reasons@.len() == 0 {
+                    assert(cap_reasons@.len() == 0);
+                    assert(no_duplicate_cap_ids_spec(caps@));
+                    assert(valid_chain_for_id_spec(caps@, proof.capability_id@, now, revoked@, consumed@));
+                    let (li, ri) = choose|li: int, ri: int|
+                        0 <= li < caps@.len()
+                            && 0 <= ri < caps@.len()
+                            && caps@[li].token_id@ == proof.capability_id@
+                            && !seq_contains_bytes(consumed@, proof.capability_id@)
+                            && !seq_contains_bytes(revoked@, caps@[li].token_id@)
+                            && not_expired_spec(now, caps@[li])
+                            && caps@[li].mac_valid
+                            && caps@[ri].parent_token_id.is_none()
+                            && !seq_contains_bytes(revoked@, caps@[ri].token_id@)
+                            && not_expired_spec(now, caps@[ri])
+                            && caps@[ri].mac_valid
+                            && cap_attenuated_by_spec(caps@[li], caps@[ri]);
+                    // By no_duplicate_cap_ids_spec, li must equal cap_idx!
+                    assert(li == cap_idx as int) by {
+                        if li < cap_idx as int {
+                            assert(caps@[li].token_id@ != caps@[cap_idx as int].token_id@);
+                        } else if li > cap_idx as int {
+                            assert(caps@[cap_idx as int].token_id@ != caps@[li].token_id@);
+                        }
+                    }
+                    if proof.has_action {
+                        lemma_contains_subset(caps@[li].actions@, caps@[ri].actions@, proof.action@);
+                    }
+                    assert(
+                        0 <= li < caps@.len()
+                            && 0 <= ri < caps@.len()
+                            && caps@[li].token_id@ == proof.capability_id@
+                            && caps@[li].holder@ == proof.agent_id@
+                            && (proof.has_action ==> seq_contains_bytes(caps@[li].actions@, proof.action@))
+                            && (proof.has_action ==> seq_contains_bytes(caps@[ri].actions@, proof.action@))
+                            && caps@[li].cap_digest@ == proof.capability_digest@
+                            && !seq_contains_bytes(consumed@, proof.capability_id@)
+                            && !seq_contains_bytes(revoked@, caps@[li].token_id@)
+                            && not_expired_spec(now, caps@[li])
+                            && caps@[li].mac_valid
+                            && caps@[ri].parent_token_id.is_none()
+                            && !seq_contains_bytes(revoked@, caps@[ri].token_id@)
+                            && not_expired_spec(now, caps@[ri])
+                            && caps@[ri].mac_valid
+                            && cap_attenuated_by_spec(caps@[li], caps@[ri])
+                    );
+                }
+            }
+        }
+    }
+
+    reasons
+}
+
+// ===========================================================================
+// 5. Decision Function 3: Policy Refinement
+// ===========================================================================
+
+#[derive(Clone, Debug)]
+pub struct ActionPrivEntry {
+    pub action: Vec<u8>,
+    pub args: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PolicyViewInput {
+    pub allowed_actions: Vec<Vec<u8>>,
+    pub resource_allowlist: Vec<Vec<u8>>,
+    pub recipient_allowlist: Vec<Vec<u8>>,
+    pub amount_min: ExtDec,
+    pub amount_max: ExtDec,
+    pub amount_actions: Vec<Vec<u8>>,
+    pub privileged_args: Vec<Vec<u8>>,
+    pub action_privileged_args: Vec<ActionPrivEntry>,
+    pub require_trusted_provenance: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefinementError {
+    ExtraAction { refined_action_idx: usize },
+    WidensResource { refined_resource_idx: usize },
+    WidensRecipient { refined_recipient_idx: usize },
+    DropsAmountRequirement { refined_action_idx: usize },
+    BaseAdmitsNoAmount { refined_action_idx: usize },
+    LowersAmountMin { refined_action_idx: usize },
+    RaisesAmountMax { refined_action_idx: usize },
+    DisablesTrustedProvenance,
+    DropsGlobalProvenanceArg { refined_action_idx: usize, base_arg_idx: usize },
+    DropsActionProvenanceArg { refined_action_idx: usize, base_entry_idx: usize, base_arg_idx: usize },
+}
+
+pub open spec fn policy_lo_spec(p: PolicyViewInput, action: Seq<u8>) -> ExtDec {
+    if seq_contains_bytes(p.amount_actions@, action) {
+        p.amount_min
+    } else {
+        ExtDec::NegInf
+    }
+}
+
+pub open spec fn policy_hi_spec(p: PolicyViewInput, action: Seq<u8>) -> ExtDec {
+    if seq_contains_bytes(p.amount_actions@, action) {
+        p.amount_max
+    } else {
+        ExtDec::PosInf
+    }
+}
+
+pub open spec fn is_privileged_for_spec(p: PolicyViewInput, action: Seq<u8>, arg: Seq<u8>) -> bool {
+    seq_contains_bytes(p.privileged_args@, arg)
+        || exists|i: int|
+            0 <= i < p.action_privileged_args@.len()
+                && (#[trigger] p.action_privileged_args@[i]).action@ == action
+                && seq_contains_bytes(p.action_privileged_args@[i].args@, arg)
+}
+
+pub open spec fn policy_admits_spec(
+    p: PolicyViewInput,
+    action: Seq<u8>,
+    resource: Seq<u8>,
+    recipient: Seq<u8>,
+    amt: ExtDec,
+    trusted_args: Seq<Vec<u8>>,
+) -> bool {
+    seq_contains_bytes(p.allowed_actions@, action)
+        && seq_contains_bytes(p.resource_allowlist@, resource)
+        && seq_contains_bytes(p.recipient_allowlist@, recipient)
+        && ext_dec_le_spec(policy_lo_spec(p, action), amt)
+        && ext_dec_le_spec(amt, policy_hi_spec(p, action))
+        && (p.require_trusted_provenance ==> forall|arg: Seq<u8>|
+            is_privileged_for_spec(p, action, arg) ==> seq_contains_bytes(trusted_args, arg))
+}
+
+pub open spec fn policy_refines_spec(base: PolicyViewInput, refined: PolicyViewInput) -> bool {
+    forall|a: Seq<u8>, r: Seq<u8>, rec: Seq<u8>, amt: ExtDec, t: Seq<Vec<u8>>|
+        policy_admits_spec(refined, a, r, rec, amt, t)
+            ==> policy_admits_spec(base, a, r, rec, amt, t)
+}
+
+fn is_privileged_for_exec(p: &PolicyViewInput, action: &Vec<u8>, arg: &Vec<u8>) -> (res: bool)
+    ensures
+        res <==> is_privileged_for_spec(*p, action@, arg@),
+{
+    if bytes_in_list(arg, &p.privileged_args) {
+        return true;
+    }
+    let mut i: usize = 0;
+    while i < p.action_privileged_args.len()
+        invariant
+            0 <= i <= p.action_privileged_args@.len(),
+            !seq_contains_bytes(p.privileged_args@, arg@),
+            forall|k: int|
+                0 <= k < i ==> !(
+                    (#[trigger] p.action_privileged_args@[k]).action@ == action@
+                        && seq_contains_bytes(p.action_privileged_args@[k].args@, arg@)
+                ),
+        decreases p.action_privileged_args@.len() - i,
+    {
+        if bytes_eq(&p.action_privileged_args[i].action, action)
+            && bytes_in_list(arg, &p.action_privileged_args[i].args)
+        {
+            return true;
+        }
+        i = i + 1;
+    }
+    false
+}
+
+fn clone_bytes(v: &Vec<u8>) -> (res: Vec<u8>)
+    ensures
+        res@ == v@,
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < v.len()
+        invariant
+            0 <= i <= v@.len(),
+            out@.len() == i,
+            forall|k: int| 0 <= k < i ==> out@[k] == v@[k],
+        decreases v@.len() - i,
+    {
+        out.push(v[i]);
+        i = i + 1;
+    }
+    assert(out@ =~= v@);
+    out
+}
+
+fn clone_ext_dec(d: &ExtDec) -> (res: ExtDec)
+    ensures
+        ext_dec_le_spec(res, *d) && ext_dec_le_spec(*d, res),
+        forall|x: ExtDec| ext_dec_le_spec(res, x) <==> ext_dec_le_spec(*d, x),
+        forall|x: ExtDec| ext_dec_le_spec(x, res) <==> ext_dec_le_spec(x, *d),
+{
+    match d {
+        ExtDec::NegInf => ExtDec::NegInf,
+        ExtDec::PosInf => ExtDec::PosInf,
+        ExtDec::Finite(f) => {
+            let out = ExtDec::Finite(FiniteDec {
+                neg: f.neg,
+                digits: clone_bytes(&f.digits),
+                exp: f.exp,
+            });
+            proof {
+                lemma_ext_dec_le_refl(*d);
+                assert forall|x: ExtDec| ext_dec_le_spec(out, x) <==> ext_dec_le_spec(*d, x) by {
+                    if ext_dec_le_spec(out, x) {
+                        lemma_ext_dec_le_trans(*d, out, x);
+                    }
+                    if ext_dec_le_spec(*d, x) {
+                        lemma_ext_dec_le_trans(out, *d, x);
+                    }
+                }
+                assert forall|x: ExtDec| ext_dec_le_spec(x, out) <==> ext_dec_le_spec(x, *d) by {
+                    if ext_dec_le_spec(x, out) {
+                        lemma_ext_dec_le_trans(x, out, *d);
+                    }
+                    if ext_dec_le_spec(x, *d) {
+                        lemma_ext_dec_le_trans(x, *d, out);
+                    }
+                }
+            }
+            out
+        }
+    }
+}
+
+fn policy_interval_exec(p: &PolicyViewInput, action: &Vec<u8>) -> (res: (ExtDec, ExtDec))
+    ensures
+        forall|x: ExtDec| ext_dec_le_spec(res.0, x) <==> ext_dec_le_spec(policy_lo_spec(*p, action@), x),
+        forall|x: ExtDec| ext_dec_le_spec(x, res.0) <==> ext_dec_le_spec(x, policy_lo_spec(*p, action@)),
+        forall|x: ExtDec| ext_dec_le_spec(res.1, x) <==> ext_dec_le_spec(policy_hi_spec(*p, action@), x),
+        forall|x: ExtDec| ext_dec_le_spec(x, res.1) <==> ext_dec_le_spec(x, policy_hi_spec(*p, action@)),
+{
+    if bytes_in_list(action, &p.amount_actions) {
+        (clone_ext_dec(&p.amount_min), clone_ext_dec(&p.amount_max))
+    } else {
+        (ExtDec::NegInf, ExtDec::PosInf)
+    }
+}
+
+/// Decision Function 3: Verify monotonic non-relaxation of `refined` with respect to `base`.
+/// Returns `None` iff `refined` is a sound refinement of `base`.
+pub fn decide_policy_refinement(
+    base: &PolicyViewInput,
+    refined: &PolicyViewInput,
+) -> (res: Option<RefinementError>)
+    ensures
+        res.is_none() ==> policy_refines_spec(*base, *refined),
+{
+    // Collect indices of live actions in `refined`.
+    let mut live_indices: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < refined.allowed_actions.len()
+        invariant
+            0 <= i <= refined.allowed_actions@.len(),
+            forall|m: int| 0 <= m < live_indices@.len() ==> (live_indices@[m] as int) < i,
+            forall|k: int|
+                0 <= k < i && ext_dec_le_spec(
+                    policy_lo_spec(*refined, (#[trigger] refined.allowed_actions@[k])@),
+                    policy_hi_spec(*refined, refined.allowed_actions@[k]@),
+                ) ==> exists|m: int| 0 <= m < live_indices@.len() && live_indices@[m] == k,
+            forall|m: int|
+                0 <= m < live_indices@.len() ==> ext_dec_le_spec(
+                    policy_lo_spec(*refined, refined.allowed_actions@[live_indices@[m] as int]@),
+                    policy_hi_spec(*refined, refined.allowed_actions@[live_indices@[m] as int]@),
+                ),
+        decreases refined.allowed_actions@.len() - i,
+    {
+        let (r_lo, r_hi) = policy_interval_exec(refined, &refined.allowed_actions[i]);
+        let is_live = ext_dec_le(&r_lo, &r_hi);
+        let ghost old_live = live_indices@;
+        if is_live {
+            live_indices.push(i);
+        }
+        proof {
+            assert forall|k: int|
+                0 <= k < (i as int) + 1 && ext_dec_le_spec(
+                    policy_lo_spec(*refined, (#[trigger] refined.allowed_actions@[k])@),
+                    policy_hi_spec(*refined, refined.allowed_actions@[k]@),
+                ) implies exists|m: int| 0 <= m < live_indices@.len() && live_indices@[m] == k by {
+                if k < i as int {
+                    let m = choose|m: int| 0 <= m < old_live.len() && old_live[m] == k;
+                    assert(live_indices@[m] == k);
+                } else {
+                    assert(k == i as int);
+                    assert(is_live);
+                    let m = live_indices@.len() - 1;
+                    assert(live_indices@[m] == i);
+                }
+            }
+        }
+        i = i + 1;
+    }
+
+    if live_indices.len() == 0 {
+        // Vacuously refines base: refined admits no action because every allowed action has lo > hi.
+        proof {
+            assert forall|a: Seq<u8>, r: Seq<u8>, rec: Seq<u8>, amt: ExtDec, t: Seq<Vec<u8>>|
+                policy_admits_spec(*refined, a, r, rec, amt, t)
+                implies policy_admits_spec(*base, a, r, rec, amt, t) by {
+                let k = choose|k: int| 0 <= k < refined.allowed_actions@.len() && (#[trigger] refined.allowed_actions@[k])@ == a;
+                lemma_ext_dec_le_trans(policy_lo_spec(*refined, a), amt, policy_hi_spec(*refined, a));
+                assert(ext_dec_le_spec(
+                    policy_lo_spec(*refined, refined.allowed_actions@[k]@),
+                    policy_hi_spec(*refined, refined.allowed_actions@[k]@),
+                ));
+            }
+        }
+        return None;
+    }
+
+    // Check every live action is allowed by base.
+    let mut li: usize = 0;
+    while li < live_indices.len()
+        invariant
+            0 <= li <= live_indices@.len(),
+            forall|m: int| 0 <= m < live_indices@.len() ==> (live_indices@[m] as int) < refined.allowed_actions@.len(),
+            forall|m: int|
+                0 <= m < li ==> seq_contains_bytes(
+                    base.allowed_actions@,
+                    refined.allowed_actions@[live_indices@[m] as int]@,
+                ),
+        decreases live_indices@.len() - li,
+    {
+        let idx = live_indices[li];
+        if !bytes_in_list(&refined.allowed_actions[idx], &base.allowed_actions) {
+            return Some(RefinementError::ExtraAction { refined_action_idx: idx });
+        }
+        li = li + 1;
+    }
+
+    // Check resource & recipient allowlists.
+    if let Some(ridx) = bytes_subset(&refined.resource_allowlist, &base.resource_allowlist) {
+        return Some(RefinementError::WidensResource { refined_resource_idx: ridx });
+    }
+    if let Some(ridx) = bytes_subset(&refined.recipient_allowlist, &base.recipient_allowlist) {
+        return Some(RefinementError::WidensRecipient { refined_recipient_idx: ridx });
+    }
+
+    // Per-live-action amount interval & provenance checks.
+    let mut li2: usize = 0;
+    while li2 < live_indices.len()
+        invariant
+            0 <= li2 <= live_indices@.len(),
+            forall|m: int| 0 <= m < live_indices@.len() ==> (live_indices@[m] as int) < refined.allowed_actions@.len(),
+            forall|m: int|
+                0 <= m < live_indices@.len() ==> seq_contains_bytes(
+                    base.allowed_actions@,
+                    refined.allowed_actions@[live_indices@[m] as int]@,
+                ),
+            seq_subset_bytes(refined.resource_allowlist@, base.resource_allowlist@),
+            seq_subset_bytes(refined.recipient_allowlist@, base.recipient_allowlist@),
+            forall|m: int| 0 <= m < li2 ==> {
+                let a = refined.allowed_actions@[(#[trigger] live_indices@[m]) as int]@;
+                ext_dec_le_spec(policy_lo_spec(*base, a), policy_lo_spec(*refined, a))
+                    && ext_dec_le_spec(policy_hi_spec(*refined, a), policy_hi_spec(*base, a))
+                    && (base.require_trusted_provenance ==> (
+                        refined.require_trusted_provenance
+                            && forall|arg: Seq<u8>|
+                                is_privileged_for_spec(*base, a, arg) ==> is_privileged_for_spec(*refined, a, arg)
+                    ))
+            },
+        decreases live_indices@.len() - li2,
+    {
+        let idx = live_indices[li2];
+        let act = &refined.allowed_actions[idx];
+        let (r_lo, r_hi) = policy_interval_exec(refined, act);
+        let (b_lo, b_hi) = policy_interval_exec(base, act);
+
+        if bytes_in_list(act, &base.amount_actions) && !bytes_in_list(act, &refined.amount_actions) {
+            return Some(RefinementError::DropsAmountRequirement { refined_action_idx: idx });
+        }
+        if !ext_dec_le(&b_lo, &b_hi) {
+            return Some(RefinementError::BaseAdmitsNoAmount { refined_action_idx: idx });
+        }
+        if !ext_dec_le(&b_lo, &r_lo) {
+            return Some(RefinementError::LowersAmountMin { refined_action_idx: idx });
+        }
+        if !ext_dec_le(&r_hi, &b_hi) {
+            return Some(RefinementError::RaisesAmountMax { refined_action_idx: idx });
+        }
+        if base.require_trusted_provenance {
+            if !refined.require_trusted_provenance {
+                return Some(RefinementError::DisablesTrustedProvenance);
+            }
+            // Check base.privileged_args are privileged in refined for `act`.
+            let mut gi: usize = 0;
+            while gi < base.privileged_args.len()
+                invariant
+                    0 <= gi <= base.privileged_args@.len(),
+                    forall|k: int|
+                        0 <= k < gi ==> is_privileged_for_spec(*refined, act@, (#[trigger] base.privileged_args@[k])@),
+                decreases base.privileged_args@.len() - gi,
+            {
+                if !is_privileged_for_exec(refined, act, &base.privileged_args[gi]) {
+                    return Some(RefinementError::DropsGlobalProvenanceArg {
+                        refined_action_idx: idx,
+                        base_arg_idx: gi,
+                    });
+                }
+                gi = gi + 1;
+            }
+            // Check base.action_privileged_args entries for `act` are privileged in refined for `act`.
+            let mut ei: usize = 0;
+            while ei < base.action_privileged_args.len()
+                invariant
+                    0 <= ei <= base.action_privileged_args@.len(),
+                    forall|k: int|
+                        0 <= k < base.privileged_args@.len() ==> is_privileged_for_spec(*refined, act@, (#[trigger] base.privileged_args@[k])@),
+                    forall|e: int|
+                        0 <= e < ei && (#[trigger] base.action_privileged_args@[e]).action@ == act@ ==>
+                            forall|k: int|
+                                0 <= k < base.action_privileged_args@[e].args@.len() ==>
+                                    is_privileged_for_spec(*refined, act@, (#[trigger] base.action_privileged_args@[e].args@[k])@),
+                decreases base.action_privileged_args@.len() - ei,
+            {
+                if bytes_eq(&base.action_privileged_args[ei].action, act) {
+                    let mut ai: usize = 0;
+                    while ai < base.action_privileged_args[ei].args.len()
+                        invariant
+                            0 <= ei < base.action_privileged_args@.len(),
+                            0 <= ai <= base.action_privileged_args@[ei as int].args@.len(),
+                            base.action_privileged_args@[ei as int].action@ == act@,
+                            forall|k: int|
+                                0 <= k < ai ==> is_privileged_for_spec(
+                                    *refined,
+                                    act@,
+                                    (#[trigger] base.action_privileged_args@[ei as int].args@[k])@,
+                                ),
+                        decreases base.action_privileged_args@[ei as int].args@.len() - ai,
+                    {
+                        if !is_privileged_for_exec(refined, act, &base.action_privileged_args[ei].args[ai]) {
+                            return Some(RefinementError::DropsActionProvenanceArg {
+                                refined_action_idx: idx,
+                                base_entry_idx: ei,
+                                base_arg_idx: ai,
+                            });
+                        }
+                        ai = ai + 1;
+                    }
+                }
+                ei = ei + 1;
+            }
+            proof {
+                assert forall|arg: Seq<u8>| is_privileged_for_spec(*base, act@, arg)
+                    implies is_privileged_for_spec(*refined, act@, arg) by {
+                    if seq_contains_bytes(base.privileged_args@, arg) {
+                        let k = choose|k: int| 0 <= k < base.privileged_args@.len() && (#[trigger] base.privileged_args@[k])@ == arg;
+                        assert(is_privileged_for_spec(*refined, act@, base.privileged_args@[k]@));
+                    } else {
+                        let e = choose|e: int|
+                            0 <= e < base.action_privileged_args@.len()
+                                && (#[trigger] base.action_privileged_args@[e]).action@ == act@
+                                && seq_contains_bytes(base.action_privileged_args@[e].args@, arg);
+                        let k = choose|k: int|
+                            0 <= k < base.action_privileged_args@[e].args@.len()
+                                && (#[trigger] base.action_privileged_args@[e].args@[k])@ == arg;
+                        assert(is_privileged_for_spec(*refined, act@, base.action_privileged_args@[e].args@[k]@));
+                    }
+                }
+            }
+        }
+        li2 = li2 + 1;
+    }
+
+    proof {
+        assert forall|a: Seq<u8>, r: Seq<u8>, rec: Seq<u8>, amt: ExtDec, t: Seq<Vec<u8>>|
+            policy_admits_spec(*refined, a, r, rec, amt, t)
+            implies policy_admits_spec(*base, a, r, rec, amt, t) by {
+            let k = choose|k: int| 0 <= k < refined.allowed_actions@.len() && (#[trigger] refined.allowed_actions@[k])@ == a;
+            lemma_ext_dec_le_trans(policy_lo_spec(*refined, a), amt, policy_hi_spec(*refined, a));
+            let m = choose|m: int| 0 <= m < live_indices@.len() && live_indices@[m] == k;
+            assert(refined.allowed_actions@[live_indices@[m] as int]@ == a);
+            lemma_contains_subset(refined.resource_allowlist@, base.resource_allowlist@, r);
+            lemma_contains_subset(refined.recipient_allowlist@, base.recipient_allowlist@, rec);
+            lemma_ext_dec_le_trans(policy_lo_spec(*base, a), policy_lo_spec(*refined, a), amt);
+            lemma_ext_dec_le_trans(amt, policy_hi_spec(*refined, a), policy_hi_spec(*base, a));
+        }
+    }
+
+    None
+}
+
+// ===========================================================================
+// 6. Decision Function 4: Policy Lineage
+// ===========================================================================
+
+#[derive(Clone, Debug)]
+pub struct PolicyAnchorInput {
+    pub seq_valid: bool,
+    pub prev_hash_valid: bool,
+    pub policy_digest_valid: bool,
+    pub anchor_hash_valid: bool,
+    pub signature_valid: bool,
+    pub policy: Option<PolicyViewInput>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LineageReason {
+    EmptyChain,
+    MissingAuthorityKey,
+    SeqInvalid { idx: usize },
+    PrevHashInvalid { idx: usize },
+    MissingPolicy { idx: usize },
+    PolicyDigestInvalid { idx: usize },
+    AnchorHashInvalid { idx: usize },
+    SignatureInvalid { idx: usize },
+    RelaxesRoot { idx: usize, err: RefinementError },
+    RelaxesPrev { idx: usize, err: RefinementError },
+}
+
+/// Decision Function 4: Verify a policy anchor lineage chain's integrity flags
+/// and monotonic non-relaxation relative to both the root and previous anchor.
+pub fn decide_policy_lineage(
+    anchors: &Vec<PolicyAnchorInput>,
+    require_hmac: bool,
+    authority_key_provided: bool,
+) -> (reasons: Vec<LineageReason>)
+    ensures
+        reasons@.len() == 0 ==> (
+            anchors@.len() > 0
+                && (require_hmac ==> authority_key_provided)
+                && forall|i: int| 0 <= i < anchors@.len() ==> (
+                    (#[trigger] anchors@[i]).seq_valid
+                        && anchors@[i].prev_hash_valid
+                        && anchors@[i].policy_digest_valid
+                        && anchors@[i].anchor_hash_valid
+                        && (authority_key_provided ==> anchors@[i].signature_valid)
+                        && anchors@[i].policy.is_some()
+                )
+                && forall|i: int| 0 <= i < anchors@.len() ==> policy_refines_spec(
+                    anchors@[0].policy.unwrap(),
+                    (#[trigger] anchors@[i]).policy.unwrap(),
+                )
+                && forall|i: int| 1 <= i < anchors@.len() ==> policy_refines_spec(
+                    anchors@[i - 1].policy.unwrap(),
+                    (#[trigger] anchors@[i]).policy.unwrap(),
+                )
+        ),
+{
+    let mut reasons: Vec<LineageReason> = Vec::new();
+    if anchors.len() == 0 {
+        reasons.push(LineageReason::EmptyChain);
+        return reasons;
+    }
+    if require_hmac && !authority_key_provided {
+        reasons.push(LineageReason::MissingAuthorityKey);
+    }
+
+    let mut root_idx: Option<usize> = None;
+    let mut prev_idx: Option<usize> = None;
+
+    let mut i: usize = 0;
+    while i < anchors.len()
+        invariant
+            0 <= i <= anchors@.len(),
+            anchors@.len() > 0,
+            reasons@.len() == 0 ==> (require_hmac ==> authority_key_provided),
+            match root_idx {
+                None => reasons@.len() == 0 ==> i == 0,
+                Some(ri) => (ri as int) < i && anchors@[ri as int].policy.is_some() && (reasons@.len() == 0 ==> ri == 0),
+            },
+            match prev_idx {
+                None => reasons@.len() == 0 ==> i == 0,
+                Some(pi) => (pi as int) < i && anchors@[pi as int].policy.is_some() && (reasons@.len() == 0 ==> pi as int == i - 1),
+            },
+            reasons@.len() == 0 ==> forall|k: int| 0 <= k < i ==> (
+                (#[trigger] anchors@[k]).seq_valid
+                    && anchors@[k].prev_hash_valid
+                    && anchors@[k].policy_digest_valid
+                    && anchors@[k].anchor_hash_valid
+                    && (authority_key_provided ==> anchors@[k].signature_valid)
+                    && anchors@[k].policy.is_some()
+            ),
+            reasons@.len() == 0 ==> forall|k: int| 0 <= k < i ==> policy_refines_spec(
+                anchors@[0].policy.unwrap(),
+                (#[trigger] anchors@[k]).policy.unwrap(),
+            ),
+            reasons@.len() == 0 ==> forall|k: int| 1 <= k < i ==> policy_refines_spec(
+                anchors@[k - 1].policy.unwrap(),
+                (#[trigger] anchors@[k]).policy.unwrap(),
+            ),
+        decreases anchors@.len() - i,
+    {
+        let anc = &anchors[i];
+        if !anc.seq_valid {
+            reasons.push(LineageReason::SeqInvalid { idx: i });
+        }
+        if !anc.prev_hash_valid {
+            reasons.push(LineageReason::PrevHashInvalid { idx: i });
+        }
+        match &anc.policy {
+            None => {
+                reasons.push(LineageReason::MissingPolicy { idx: i });
+            }
+            Some(_) => {
+                if !anc.policy_digest_valid {
+                    reasons.push(LineageReason::PolicyDigestInvalid { idx: i });
+                }
+            }
+        }
+        if !anc.anchor_hash_valid {
+            reasons.push(LineageReason::AnchorHashInvalid { idx: i });
+        }
+        if authority_key_provided && !anc.signature_valid {
+            reasons.push(LineageReason::SignatureInvalid { idx: i });
+        }
+        if let Some(p) = &anc.policy {
+            match root_idx {
+                None => {
+                    root_idx = Some(i);
+                }
+                Some(ri) => {
+                    if let Some(rp) = &anchors[ri].policy {
+                        if let Some(err) = decide_policy_refinement(rp, p) {
+                            reasons.push(LineageReason::RelaxesRoot { idx: i, err });
+                        }
+                    }
+                    if let Some(pi) = prev_idx {
+                        if let Some(pp) = &anchors[pi].policy {
+                            if let Some(err) = decide_policy_refinement(pp, p) {
+                                reasons.push(LineageReason::RelaxesPrev { idx: i, err });
+                            }
+                        }
+                    }
+                }
+            }
+            prev_idx = Some(i);
+        }
+        i = i + 1;
+    }
+
+    reasons
+}
+
+} // verus!

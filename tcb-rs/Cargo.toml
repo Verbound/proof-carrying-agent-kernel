@@ -1,15 +1,19 @@
 [package]
 name = "verbound-tcb"
-version = "0.5.0"
+version = "0.7.0"
 edition = "2021"
 authors = ["Alexander Scott Lee"]
 repository = "https://github.com/verbound/proof-carrying-agent-kernel"
-description = "Verbound Proof-Carrying Agent Kernel: Rust Layer 1 verifier prototype with Ed25519 certificate verification (stdio JSON CLI)"
+description = "Verbound Proof-Carrying Agent Kernel: Rust Layer 1 verifier prototype with Verus-checked decision_core.rs and Ed25519 certificates (stdio JSON CLI)"
 license = "MIT"
 
 [dependencies]
 ed25519-dalek = { version = "2.1", default-features = false }
+vstd = "=0.0.0-2026-12-20-0236"
 
 [[bin]]
 name = "verbound-tcb"
 path = "src/main.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)', 'cfg(verus_keep_ghost)'] }

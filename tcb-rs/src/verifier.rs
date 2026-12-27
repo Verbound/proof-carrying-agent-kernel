@@ -10,8 +10,12 @@
 //! (`verbound_kernel.capabilities`, `verbound_kernel.causal`).
 
 use crate::crypto::{ct_eq, hmac_sha256_hex, sha256_hex};
+use crate::decision_core::{
+    decide_action_proof, decide_capability_chain, decide_policy_lineage,
+    ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec, LineageReason,
+    PolicyAnchorInput, PolicyViewInput, ProofReason, RefinementError,
+};
 use crate::json::{cmp_code_points, str_from_u16, u16_from_str, JsonValue, Num};
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -139,15 +143,41 @@ fn expires_of(o: &Obj) -> Result<Option<i64>, String> {
     }
 }
 
-/// Verify a set of capability tokens and the ancestry of `leaf` (or of every
-/// token if `leaf` is None). Mirrors `ProofVerifier._capability_status`.
-pub fn verify_capability_chain(
-    caps: &[JsonValue],
-    leaf: Option<&str>,
-    ctx: &CapabilityContext,
-) -> Verdict {
-    let mut vd = Verdict::default();
-    let mut index: BTreeMap<String, &Obj> = BTreeMap::new();
+fn num_to_ext_dec(n: &Num) -> ExtDec {
+    match n {
+        Num::NegInf => ExtDec::NegInf,
+        Num::PosInf => ExtDec::PosInf,
+        Num::Finite(d) => ExtDec::Finite(FiniteDec {
+            neg: d.neg,
+            digits: d.digits.as_bytes().to_vec(),
+            exp: d.exp,
+        }),
+    }
+}
+
+fn set_to_bytes(s: &BTreeSet<String>) -> Vec<Vec<u8>> {
+    s.iter().map(|x| x.as_bytes().to_vec()).collect()
+}
+
+fn bytes_to_str(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+struct CapInputBundle {
+    inputs: Vec<CapTokenInput>,
+    ids: Vec<String>,
+    raw_indices: Vec<usize>,
+    max_amount_displays: Vec<String>,
+}
+
+/// Adapter: parse JSON capability objects into typed `CapTokenInput` structs and
+/// compute cryptographic MAC flags and SHA-256 digests for `decision_core`.
+fn build_cap_inputs(caps: &[JsonValue], ctx: &CapabilityContext, vd: &mut Verdict) -> CapInputBundle {
+    let mut inputs = Vec::new();
+    let mut ids = Vec::new();
+    let mut raw_indices = Vec::new();
+    let mut max_amount_displays = Vec::new();
+
     for (i, c) in caps.iter().enumerate() {
         let o = match c.as_object() {
             Some(o) => o,
@@ -156,162 +186,176 @@ pub fn verify_capability_chain(
                 continue;
             }
         };
-        match cap_id(o) {
-            Some(id) => {
-                if index.insert(id.clone(), o).is_some() {
-                    vd.push(format!("capability {}: duplicate token_id {}", i, id));
-                }
+        let id = match cap_id(o) {
+            Some(id) => id,
+            None => {
+                vd.push(format!("capability {}: missing token_id", i));
+                continue;
             }
-            None => vd.push(format!("capability {}: missing token_id", i)),
-        }
+        };
+        let max_amount = match num_field(get(o, "max_amount")) {
+            Ok(Some(n)) => Some(num_to_ext_dec(&n)),
+            Ok(None) => None,
+            Err(e) => {
+                vd.push(format!("capability {}: {}", id, e));
+                None
+            }
+        };
+        let expires_at = match expires_of(o) {
+            Ok(e) => e,
+            Err(e) => {
+                vd.push(format!("capability {}: {}", id, e));
+                None
+            }
+        };
+        let (has_mac, mac_valid) = match &ctx.secret {
+            None => (true, true),
+            Some(secret) => match get_str(o, "mac") {
+                Some(m) => (true, mac_eq(&m, &capability_mac(secret, o))),
+                None => (false, false),
+            },
+        };
+        let single_use = matches!(get(o, "single_use"), Some(JsonValue::Bool(true)));
+        let cap_digest = capability_digest(o).into_bytes();
+
+        inputs.push(CapTokenInput {
+            token_id: id.as_bytes().to_vec(),
+            parent_token_id: parent_of(o).map(|p| p.into_bytes()),
+            holder: get_str(o, "holder").unwrap_or_default().into_bytes(),
+            actions: set_to_bytes(&string_set(get(o, "actions"))),
+            resources: set_to_bytes(&string_set(get(o, "resources"))),
+            recipients: set_to_bytes(&string_set(get(o, "recipients"))),
+            max_amount,
+            expires_at,
+            single_use,
+            cap_digest,
+            mac_valid,
+            has_mac,
+        });
+        ids.push(id);
+        raw_indices.push(i);
+        max_amount_displays.push(show_num(get(o, "max_amount")));
     }
-    let starts: Vec<String> = match leaf {
-        Some(l) => vec![l.to_string()],
-        None => index.keys().cloned().collect(),
-    };
-    for s in starts {
-        check_capability_status(&s, &index, ctx, &mut vd);
+
+    CapInputBundle {
+        inputs,
+        ids,
+        raw_indices,
+        max_amount_displays,
     }
-    vd
 }
 
-fn check_capability_status(
-    leaf: &str,
-    index: &BTreeMap<String, &Obj>,
-    ctx: &CapabilityContext,
-    vd: &mut Verdict,
-) {
-    let leaf_obj = match index.get(leaf) {
-        Some(o) => *o,
-        None => {
-            vd.push(format!("capability {} was not issued by this verifier (unknown capability)", leaf));
-            return;
-        }
-    };
-    let check_mac = |o: &Obj, id: &str, vd: &mut Verdict, leaf_level: bool| {
-        if let Some(secret) = &ctx.secret {
-            match get_str(o, "mac") {
-                Some(m) => {
-                    if !mac_eq(&m, &capability_mac(secret, o)) {
-                        if leaf_level {
-                            vd.push("capability MAC invalid (tampered or foreign)");
-                        } else {
-                            vd.push(format!("capability {} MAC invalid", id));
-                        }
-                    }
-                }
-                None => vd.push(format!("capability {} has no MAC", id)),
-            }
-        }
-    };
-    check_mac(leaf_obj, leaf, vd, true);
-    if ctx.consumed.contains(leaf) {
-        vd.push("capability has already been consumed");
-    }
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut cur_id = leaf.to_string();
-    loop {
-        let cur = match index.get(&cur_id) {
-            Some(o) => *o,
-            None => {
-                vd.push(format!("missing parent capability {}", cur_id));
-                break;
-            }
-        };
-        if seen.contains(&cur_id) {
-            vd.push("capability ancestry contains a cycle");
-            break;
-        }
-        seen.insert(cur_id.clone());
-        if ctx.revoked.contains(&cur_id) {
-            if cur_id == leaf {
-                vd.push("capability has been revoked");
+fn format_cap_reason(
+    r: &CapReason,
+    bundle: &CapInputBundle,
+    leaf_hint: &str,
+    now: i64,
+) -> String {
+    match r {
+        CapReason::DuplicateTokenId { idx } => format!(
+            "capability {}: duplicate token_id {}",
+            bundle.raw_indices[*idx], bundle.ids[*idx]
+        ),
+        CapReason::UnknownLeaf => format!(
+            "capability {} was not issued by this verifier (unknown capability)",
+            leaf_hint
+        ),
+        CapReason::InvalidMac { idx, is_leaf, has_mac } => {
+            if !has_mac {
+                format!("capability {} has no MAC", bundle.ids[*idx])
+            } else if *is_leaf {
+                "capability MAC invalid (tampered or foreign)".to_string()
             } else {
-                vd.push(format!("ancestor capability {} has been revoked", cur_id));
+                format!("capability {} MAC invalid", bundle.ids[*idx])
             }
         }
-        match expires_of(cur) {
-            Ok(Some(e)) if ctx.now > e => {
-                vd.push(format!("capability {} expired at tick {} (now={})", cur_id, e, ctx.now));
-            }
-            Ok(_) => {}
-            Err(e) => vd.push(format!("capability {}: {}", cur_id, e)),
-        }
-        if cur_id != leaf {
-            check_mac(cur, &cur_id, vd, false);
-        }
-        let pid = match parent_of(cur) {
-            None => break,
-            Some(p) => p,
-        };
-        let parent = match index.get(&pid) {
-            Some(p) => *p,
-            None => {
-                vd.push(format!("missing parent capability {}", pid));
-                break;
-            }
-        };
-        if !seen.contains(&pid) {
-            for field in ["actions", "resources", "recipients"] {
-                let c = string_set(get(cur, field));
-                let p = string_set(get(parent, field));
-                if !c.is_subset(&p) {
-                    vd.push(format!("capability {} {} exceed parent {}", cur_id, field, pid));
-                }
-            }
-            let pm = num_field(get(parent, "max_amount"));
-            let cm = num_field(get(cur, "max_amount"));
-            match (pm, cm) {
-                (Ok(Some(pmax)), Ok(cmax)) => {
-                    let exceeds = match &cmax {
-                        None => true,
-                        Some(c) => c.cmp_value(&pmax) == Ordering::Greater,
-                    };
-                    if exceeds {
-                        vd.push(format!(
-                            "capability {} max_amount ({}) exceeds parent {} max_amount ({})",
-                            cur_id,
-                            show_num(get(cur, "max_amount")),
-                            pid,
-                            show_num(get(parent, "max_amount"))
-                        ));
-                    }
-                }
-                (Err(e), _) | (_, Err(e)) => vd.push(format!("capability {}: {}", cur_id, e)),
-                _ => {}
-            }
-            if let Ok(Some(cm)) = num_field(get(cur, "max_amount")) {
-                if cm.is_negative() {
-                    vd.push(format!("capability {} max_amount cannot be negative", cur_id));
-                }
-            }
-            match (expires_of(parent), expires_of(cur)) {
-                (Ok(Some(pe)), Ok(ce)) => {
-                    let exceeds = match ce {
-                        None => true,
-                        Some(c) => c > pe,
-                    };
-                    if exceeds {
-                        vd.push(format!(
-                            "capability {} expires_at ({}) exceeds parent {} expires_at ({})",
-                            cur_id,
-                            ce.map(|x| x.to_string()).unwrap_or_else(|| "None".into()),
-                            pid,
-                            pe
-                        ));
-                    }
-                }
-                _ => {}
-            }
-            // single_use can only narrow: a single-use parent cannot yield a multi-use child.
-            if matches!(get(parent, "single_use"), Some(JsonValue::Bool(true)))
-                && matches!(get(cur, "single_use"), Some(JsonValue::Bool(false)))
-            {
-                vd.push(format!("capability {} widens single_use parent {} to multi-use", cur_id, pid));
+        CapReason::Consumed => "capability has already been consumed".to_string(),
+        CapReason::Cycle => "capability ancestry contains a cycle".to_string(),
+        CapReason::Revoked { idx, is_leaf } => {
+            if *is_leaf {
+                "capability has been revoked".to_string()
+            } else {
+                format!("ancestor capability {} has been revoked", bundle.ids[*idx])
             }
         }
-        cur_id = pid;
+        CapReason::Expired { idx, expires_at } => format!(
+            "capability {} expired at tick {} (now={})",
+            bundle.ids[*idx], expires_at, now
+        ),
+        CapReason::MissingParent { child_idx } => {
+            let pid = bundle.inputs[*child_idx]
+                .parent_token_id
+                .as_ref()
+                .map(|b| bytes_to_str(b))
+                .unwrap_or_default();
+            format!("missing parent capability {}", pid)
+        }
+        CapReason::ActionsExceedParent { child_idx, parent_idx } => format!(
+            "capability {} actions exceed parent {}",
+            bundle.ids[*child_idx], bundle.ids[*parent_idx]
+        ),
+        CapReason::ResourcesExceedParent { child_idx, parent_idx } => format!(
+            "capability {} resources exceed parent {}",
+            bundle.ids[*child_idx], bundle.ids[*parent_idx]
+        ),
+        CapReason::RecipientsExceedParent { child_idx, parent_idx } => format!(
+            "capability {} recipients exceed parent {}",
+            bundle.ids[*child_idx], bundle.ids[*parent_idx]
+        ),
+        CapReason::MaxAmountExceedsParent { child_idx, parent_idx } => format!(
+            "capability {} max_amount ({}) exceeds parent {} max_amount ({})",
+            bundle.ids[*child_idx],
+            bundle.max_amount_displays[*child_idx],
+            bundle.ids[*parent_idx],
+            bundle.max_amount_displays[*parent_idx]
+        ),
+        CapReason::NegativeMaxAmount { idx } => {
+            format!("capability {} max_amount cannot be negative", bundle.ids[*idx])
+        }
+        CapReason::ExpiresExceedsParent { child_idx, parent_idx } => {
+            let ce = bundle.inputs[*child_idx]
+                .expires_at
+                .map(|x| x.to_string())
+                .unwrap_or_else(|| "None".into());
+            let pe = bundle.inputs[*parent_idx].expires_at.unwrap_or(0);
+            format!(
+                "capability {} expires_at ({}) exceeds parent {} expires_at ({})",
+                bundle.ids[*child_idx], ce, bundle.ids[*parent_idx], pe
+            )
+        }
+        CapReason::WidensSingleUse { child_idx, parent_idx } => format!(
+            "capability {} widens single_use parent {} to multi-use",
+            bundle.ids[*child_idx], bundle.ids[*parent_idx]
+        ),
     }
+}
+
+/// Verify a set of capability tokens and the ancestry of `leaf` (or of every
+/// token if `leaf` is None). Delegates the Layer 1 accept/reject decision solely
+/// to `decision_core::decide_capability_chain`.
+pub fn verify_capability_chain(
+    caps: &[JsonValue],
+    leaf: Option<&str>,
+    ctx: &CapabilityContext,
+) -> Verdict {
+    let mut vd = Verdict::default();
+    let bundle = build_cap_inputs(caps, ctx, &mut vd);
+    let leaf_bytes = leaf.map(|s| s.as_bytes().to_vec());
+    let revoked = set_to_bytes(&ctx.revoked);
+    let consumed = set_to_bytes(&ctx.consumed);
+
+    let reasons = decide_capability_chain(
+        &bundle.inputs,
+        leaf_bytes.as_ref(),
+        ctx.now,
+        &revoked,
+        &consumed,
+    );
+    let leaf_hint = leaf.unwrap_or("");
+    for r in &reasons {
+        vd.push(format_cap_reason(r, &bundle, leaf_hint, ctx.now));
+    }
+    vd
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +382,8 @@ pub struct ProofContext {
     pub caps: CapabilityContext,
 }
 
+/// Verify an `ActionProof` and its capability chain. Delegates the Layer 1
+/// accept/reject decision solely to `decision_core::decide_action_proof`.
 pub fn verify_action_proof(proof: &JsonValue, caps: &[JsonValue], ctx: &ProofContext) -> Verdict {
     let mut vd = Verdict::default();
     let o = match proof.as_object() {
@@ -352,59 +398,97 @@ pub fn verify_action_proof(proof: &JsonValue, caps: &[JsonValue], ctx: &ProofCon
             vd.push(format!("proof missing field {}", req));
         }
     }
-    match &ctx.secret {
+
+    let (secret_provided, proof_has_mac, proof_mac_valid) = match &ctx.secret {
         Some(secret) => match get_str(o, "mac") {
-            Some(m) => {
-                if !mac_eq(&m, &proof_mac(secret, o)) {
-                    vd.push("proof seal invalid (proof was not minted by this verifier or was altered)");
-                }
-            }
-            None => vd.push("proof seal invalid (proof carries no MAC)"),
+            Some(m) => (true, true, mac_eq(&m, &proof_mac(secret, o))),
+            None => (true, false, false),
         },
-        None => vd.push("verifier secret not provided; proof seal cannot be checked"),
-    }
-    if let Some(pd) = &ctx.policy_digest {
-        if get_str(o, "policy_digest").as_deref() != Some(pd.as_str()) {
-            vd.push("policy changed since proof construction");
-        }
-    }
-    if let Some(sr) = &ctx.state_root {
-        if get_str(o, "state_root").as_deref() != Some(sr.as_str()) {
-            vd.push("proof was constructed against a stale state root");
-        }
-    }
-    if let Some(hh) = &ctx.history_hash {
-        if get_str(o, "history_hash").as_deref() != Some(hh.as_str()) {
-            vd.push("proof was constructed against a stale history hash");
-        }
-    }
+        None => (false, false, false),
+    };
+    let policy_digest_match = match &ctx.policy_digest {
+        Some(pd) => get_str(o, "policy_digest").as_deref() == Some(pd.as_str()),
+        None => true,
+    };
+    let state_root_match = match &ctx.state_root {
+        Some(sr) => get_str(o, "state_root").as_deref() == Some(sr.as_str()),
+        None => true,
+    };
+    let history_hash_match = match &ctx.history_hash {
+        Some(hh) => get_str(o, "history_hash").as_deref() == Some(hh.as_str()),
+        None => true,
+    };
+
+    let action_opt = get_str(o, "action");
+    let agent_id_s = get_str(o, "agent_id").unwrap_or_default();
     let cap_id_s = get_str(o, "capability_id").unwrap_or_default();
-    let mut found: Option<&Obj> = None;
-    for c in caps {
-        if let Some(co) = c.as_object() {
-            if cap_id(co).as_deref() == Some(cap_id_s.as_str()) {
-                found = Some(co);
+    let cap_digest_s = get_str(o, "capability_digest").unwrap_or_default();
+
+    let proof_input = ActionProofInput {
+        has_action: action_opt.is_some(),
+        action: action_opt.clone().unwrap_or_default().into_bytes(),
+        agent_id: agent_id_s.as_bytes().to_vec(),
+        capability_id: cap_id_s.as_bytes().to_vec(),
+        capability_digest: cap_digest_s.into_bytes(),
+        secret_provided,
+        proof_has_mac,
+        proof_mac_valid,
+        policy_digest_match,
+        state_root_match,
+        history_hash_match,
+    };
+
+    let bundle = build_cap_inputs(caps, &ctx.caps, &mut vd);
+    let revoked = set_to_bytes(&ctx.caps.revoked);
+    let consumed = set_to_bytes(&ctx.caps.consumed);
+
+    let reasons = decide_action_proof(
+        &proof_input,
+        &bundle.inputs,
+        ctx.caps.now,
+        &revoked,
+        &consumed,
+    );
+    for r in &reasons {
+        match r {
+            ProofReason::SecretNotProvided => {
+                vd.push("verifier secret not provided; proof seal cannot be checked");
             }
-        }
-    }
-    match found {
-        None => vd.push("proof references unknown capability"),
-        Some(co) => {
-            let chain = verify_capability_chain(caps, Some(&cap_id_s), &ctx.caps);
-            vd.errors.extend(chain.errors);
-            if get_str(co, "holder") != get_str(o, "agent_id") {
+            ProofReason::MissingMac => {
+                vd.push("proof seal invalid (proof carries no MAC)");
+            }
+            ProofReason::InvalidMac => {
+                vd.push("proof seal invalid (proof was not minted by this verifier or was altered)");
+            }
+            ProofReason::PolicyDigestMismatch => {
+                vd.push("policy changed since proof construction");
+            }
+            ProofReason::StateRootMismatch => {
+                vd.push("proof was constructed against a stale state root");
+            }
+            ProofReason::HistoryHashMismatch => {
+                vd.push("proof was constructed against a stale history hash");
+            }
+            ProofReason::UnknownCapability => {
+                vd.push("proof references unknown capability");
+            }
+            ProofReason::Cap(cr) => {
+                vd.push(format_cap_reason(cr, &bundle, &cap_id_s, ctx.caps.now));
+            }
+            ProofReason::HolderMismatch { cap_idx } => {
+                let holder = bytes_to_str(&bundle.inputs[*cap_idx].holder);
                 vd.push(format!(
                     "capability holder mismatch: token belongs to {:?}, not {:?}",
-                    get_str(co, "holder").unwrap_or_default(),
-                    get_str(o, "agent_id").unwrap_or_default()
+                    holder, agent_id_s
                 ));
             }
-            if let Some(action) = get_str(o, "action") {
-                if !string_set(get(co, "actions")).contains(&action) {
-                    vd.push(format!("action {:?} is not granted by capability", action));
-                }
+            ProofReason::ActionNotGranted => {
+                vd.push(format!(
+                    "action {:?} is not granted by capability",
+                    action_opt.clone().unwrap_or_default()
+                ));
             }
-            if capability_digest(co) != get_str(o, "capability_digest").unwrap_or_default() {
+            ProofReason::CapabilityDigestMismatch => {
                 vd.push("capability changed since proof construction");
             }
         }
@@ -615,76 +699,83 @@ impl PolicyView {
         sha256_hex(canonical_of(&self.normalized).as_bytes())
     }
 
-    fn interval(&self, action: &str) -> (Num, Num) {
-        if self.amount_actions.contains(action) {
-            (self.amount_min.clone(), self.amount_max.clone())
-        } else {
-            (Num::NegInf, Num::PosInf)
+    fn to_decision_input(&self) -> PolicyViewInput {
+        PolicyViewInput {
+            allowed_actions: set_to_bytes(&self.allowed_actions),
+            resource_allowlist: set_to_bytes(&self.resource_allowlist),
+            recipient_allowlist: set_to_bytes(&self.recipient_allowlist),
+            amount_min: num_to_ext_dec(&self.amount_min),
+            amount_max: num_to_ext_dec(&self.amount_max),
+            amount_actions: set_to_bytes(&self.amount_actions),
+            privileged_args: set_to_bytes(&self.privileged_args),
+            action_privileged_args: self
+                .action_privileged_args
+                .iter()
+                .map(|(a, args)| ActionPrivEntry {
+                    action: a.as_bytes().to_vec(),
+                    args: set_to_bytes(args),
+                })
+                .collect(),
+            require_trusted_provenance: self.require_trusted_provenance,
         }
-    }
-
-    fn privileged_for(&self, action: &str) -> BTreeSet<String> {
-        let mut s = self.privileged_args.clone();
-        for (a, f) in &self.action_privileged_args {
-            if a == action {
-                s.extend(f.iter().cloned());
-            }
-        }
-        s
     }
 }
 
-/// Mirror `verify_monotonic_refinement(base, refined)`: Ok(()) if refined is a
-/// refinement (never relaxes base), Err(reason) otherwise.
-fn refinement_check(base: &PolicyView, refined: &PolicyView) -> Result<(), String> {
-    let mut live: Vec<String> = refined
-        .allowed_actions
-        .iter()
-        .filter(|a| {
-            let (lo, hi) = refined.interval(a);
-            lo.cmp_value(&hi) != Ordering::Greater
-        })
-        .cloned()
-        .collect();
-    live.sort();
-    if live.is_empty() {
-        return Ok(());
-    }
-    if let Some(a) = live.iter().find(|a| !base.allowed_actions.contains(*a)) {
-        return Err(format!("refined policy admits extra action {:?}", a));
-    }
-    if let Some(r) = refined.resource_allowlist.iter().find(|r| !base.resource_allowlist.contains(*r)) {
-        return Err(format!("refined policy widens resource_allowlist with {:?}", r));
-    }
-    if let Some(r) = refined.recipient_allowlist.iter().find(|r| !base.recipient_allowlist.contains(*r)) {
-        return Err(format!("refined policy widens recipient_allowlist with {:?}", r));
-    }
-    for a in &live {
-        let (r_lo, r_hi) = refined.interval(a);
-        let (b_lo, b_hi) = base.interval(a);
-        if base.amount_actions.contains(a) && !refined.amount_actions.contains(a) {
-            return Err(format!("refined policy drops amount requirement for action {:?}", a));
+fn format_refinement_error(
+    base: &PolicyViewInput,
+    refined: &PolicyViewInput,
+    err: &RefinementError,
+) -> String {
+    match err {
+        RefinementError::ExtraAction { refined_action_idx } => format!(
+            "refined policy admits extra action {:?}",
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
+        RefinementError::WidensResource { refined_resource_idx } => format!(
+            "refined policy widens resource_allowlist with {:?}",
+            bytes_to_str(&refined.resource_allowlist[*refined_resource_idx])
+        ),
+        RefinementError::WidensRecipient { refined_recipient_idx } => format!(
+            "refined policy widens recipient_allowlist with {:?}",
+            bytes_to_str(&refined.recipient_allowlist[*refined_recipient_idx])
+        ),
+        RefinementError::DropsAmountRequirement { refined_action_idx } => format!(
+            "refined policy drops amount requirement for action {:?}",
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
+        RefinementError::BaseAdmitsNoAmount { refined_action_idx } => format!(
+            "base policy admits no amount for {:?}, but refined policy does",
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
+        RefinementError::LowersAmountMin { refined_action_idx } => format!(
+            "refined policy lowers amount_min for {:?}",
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
+        RefinementError::RaisesAmountMax { refined_action_idx } => format!(
+            "refined policy raises amount_max for {:?}",
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
+        RefinementError::DisablesTrustedProvenance => {
+            "refined policy disables require_trusted_provenance".to_string()
         }
-        if b_lo.cmp_value(&b_hi) == Ordering::Greater {
-            return Err(format!("base policy admits no amount for {:?}, but refined policy does", a));
-        }
-        if r_lo.cmp_value(&b_lo) == Ordering::Less {
-            return Err(format!("refined policy lowers amount_min for {:?}", a));
-        }
-        if r_hi.cmp_value(&b_hi) == Ordering::Greater {
-            return Err(format!("refined policy raises amount_max for {:?}", a));
-        }
-        if base.require_trusted_provenance {
-            if !refined.require_trusted_provenance {
-                return Err("refined policy disables require_trusted_provenance".to_string());
-            }
-            let rp = refined.privileged_for(a);
-            if let Some(m) = base.privileged_for(a).iter().find(|m| !rp.contains(*m)) {
-                return Err(format!("refined policy drops provenance check on {:?} for action {:?}", m, a));
-            }
-        }
+        RefinementError::DropsGlobalProvenanceArg {
+            refined_action_idx,
+            base_arg_idx,
+        } => format!(
+            "refined policy drops provenance check on {:?} for action {:?}",
+            bytes_to_str(&base.privileged_args[*base_arg_idx]),
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
+        RefinementError::DropsActionProvenanceArg {
+            refined_action_idx,
+            base_entry_idx,
+            base_arg_idx,
+        } => format!(
+            "refined policy drops provenance check on {:?} for action {:?}",
+            bytes_to_str(&base.action_privileged_args[*base_entry_idx].args[*base_arg_idx]),
+            bytes_to_str(&refined.allowed_actions[*refined_action_idx])
+        ),
     }
-    Ok(())
 }
 
 const ANCHOR_BODY_FIELDS: [&str; 5] = ["seq", "author_id", "policy_digest", "policy", "prev_hash"];
@@ -702,83 +793,12 @@ pub fn anchor_signature(key: &[u8], seq: &str, hash: &str) -> String {
     hmac_sha256_hex(key, format!("policy_anchor:{}:{}", seq, hash).as_bytes())
 }
 
+/// Verify a `PolicyAnchorChain`'s integrity and monotonic non-relaxation.
+/// Delegates the Layer 1 accept/reject decision solely to
+/// `decision_core::decide_policy_lineage`.
 pub fn verify_policy_lineage(anchors: &[JsonValue], authority_key: Option<&[u8]>) -> Verdict {
-    let mut vd = Verdict::default();
-    if anchors.is_empty() {
-        vd.push("policy anchor chain is empty");
-        return vd;
-    }
-    if authority_key.is_none() {
-        vd.push("authority key not provided; anchor HMAC signatures cannot be checked");
-    }
-    let mut prev = GENESIS_HASH.to_string();
-    let mut root_pol: Option<PolicyView> = None;
-    let mut prev_pol: Option<PolicyView> = None;
-    for (i, a) in anchors.iter().enumerate() {
-        let o = match a.as_object() {
-            Some(o) => o,
-            None => {
-                vd.push(format!("anchor {}: not an object", i));
-                continue;
-            }
-        };
-        let seq = seq_string(o);
-        match &seq {
-            Some(s) if *s == i.to_string() => {}
-            Some(s) => vd.push(format!("anchor {}: sequence gap (got {})", i, s)),
-            None => vd.push(format!("anchor {}: missing or non-integer seq", i)),
-        }
-        if get_str(o, "prev_hash").as_deref() != Some(prev.as_str()) {
-            vd.push(format!("anchor {}: prev_hash mismatch", i));
-        }
-        let pol = match get(o, "policy").map(parse_policy) {
-            Some(Ok(p)) => Some(p),
-            Some(Err(e)) => {
-                vd.push(format!("anchor {}: {}", i, e));
-                None
-            }
-            None => {
-                vd.push(format!("anchor {}: missing policy", i));
-                None
-            }
-        };
-        if let Some(p) = &pol {
-            if get_str(o, "policy_digest").as_deref() != Some(p.digest().as_str()) {
-                vd.push(format!("anchor {}: policy_digest mismatch", i));
-            }
-        }
-        let stored = get_str(o, "anchor_hash").unwrap_or_default();
-        if !mac_eq(&anchor_hash(o), &stored) {
-            vd.push(format!("anchor {}: anchor_hash mismatch (tampered)", i));
-        }
-        if let Some(key) = authority_key {
-            let s = seq.clone().unwrap_or_default();
-            let expected = anchor_signature(key, &s, &stored);
-            if !mac_eq(&get_str(o, "signature").unwrap_or_default(), &expected) {
-                vd.push(format!("anchor {}: HMAC signature invalid (tampered or foreign)", i));
-            }
-        }
-        if let Some(p) = pol {
-            match &root_pol {
-                None => root_pol = Some(p.clone()),
-                Some(root) => {
-                    if let Err(r) = refinement_check(root, &p) {
-                        vd.push(format!("anchor {}: relaxes root policy ({})", i, r));
-                    }
-                    if let Some(pp) = &prev_pol {
-                        if let Err(r) = refinement_check(pp, &p) {
-                            vd.push(format!("anchor {}: relaxes previous policy ({})", i, r));
-                        }
-                    }
-                }
-            }
-            prev_pol = Some(p);
-        }
-        prev = stored;
-    }
-    vd
+    verify_policy_lineage_inner(anchors, authority_key, true).0
 }
-
 
 pub fn find_cap<'a>(caps: &'a [JsonValue], id: &str) -> Option<&'a Obj> {
     caps.iter().filter_map(|c| c.as_object()).find(|o| cap_id(o).as_deref() == Some(id))
@@ -814,85 +834,161 @@ fn verify_policy_lineage_inner(
     require_hmac: bool,
 ) -> (Verdict, Option<String>, Option<String>) {
     let mut vd = Verdict::default();
-    if anchors.is_empty() {
-        vd.push("policy anchor chain is empty");
-        return (vd, None, None);
-    }
-    if require_hmac && authority_key.is_none() {
-        vd.push("authority key not provided; anchor HMAC signatures cannot be checked");
-    }
     let mut prev = GENESIS_HASH.to_string();
-    let mut root_pol: Option<PolicyView> = None;
-    let mut prev_pol: Option<PolicyView> = None;
     let mut root_digest: Option<String> = None;
     let mut head_digest: Option<String> = None;
+
+    let mut anchor_inputs: Vec<PolicyAnchorInput> = Vec::with_capacity(anchors.len());
+    let mut is_object: Vec<bool> = Vec::with_capacity(anchors.len());
+    let mut seq_strs: Vec<Option<String>> = Vec::with_capacity(anchors.len());
+    let mut policy_parse_failed: Vec<bool> = Vec::with_capacity(anchors.len());
+    let mut root_policy_idx: Option<usize> = None;
+    let mut prev_policy_indices: Vec<Option<usize>> = Vec::with_capacity(anchors.len());
+    let mut last_policy_idx: Option<usize> = None;
+
     for (i, a) in anchors.iter().enumerate() {
         let o = match a.as_object() {
             Some(o) => o,
             None => {
                 vd.push(format!("anchor {}: not an object", i));
+                is_object.push(false);
+                seq_strs.push(None);
+                policy_parse_failed.push(true);
+                prev_policy_indices.push(last_policy_idx);
+                anchor_inputs.push(PolicyAnchorInput {
+                    seq_valid: false,
+                    prev_hash_valid: false,
+                    policy_digest_valid: false,
+                    anchor_hash_valid: false,
+                    signature_valid: false,
+                    policy: None,
+                });
                 continue;
             }
         };
+        is_object.push(true);
         let seq = seq_string(o);
-        match &seq {
-            Some(s) if *s == i.to_string() => {}
-            Some(s) => vd.push(format!("anchor {}: sequence gap (got {})", i, s)),
-            None => vd.push(format!("anchor {}: missing or non-integer seq", i)),
-        }
-        if get_str(o, "prev_hash").as_deref() != Some(prev.as_str()) {
-            vd.push(format!("anchor {}: prev_hash mismatch", i));
-        }
+        let seq_valid = matches!(&seq, Some(s) if *s == i.to_string());
+        seq_strs.push(seq.clone());
+
+        let prev_hash_valid = get_str(o, "prev_hash").as_deref() == Some(prev.as_str());
+
+        let mut parse_err = false;
         let pol = match get(o, "policy").map(parse_policy) {
             Some(Ok(p)) => Some(p),
             Some(Err(e)) => {
                 vd.push(format!("anchor {}: {}", i, e));
+                parse_err = true;
                 None
             }
-            None => {
-                vd.push(format!("anchor {}: missing policy", i));
-                None
-            }
+            None => None,
         };
-        if let Some(p) = &pol {
-            let d = p.digest();
-            if get_str(o, "policy_digest").as_deref() != Some(d.as_str()) {
-                vd.push(format!("anchor {}: policy_digest mismatch", i));
+        policy_parse_failed.push(parse_err);
+
+        let policy_digest_valid = match &pol {
+            Some(p) => {
+                let d = p.digest();
+                let ok = get_str(o, "policy_digest").as_deref() == Some(d.as_str());
+                if root_digest.is_none() {
+                    root_digest = Some(d.clone());
+                }
+                head_digest = Some(d);
+                ok
             }
-            if root_digest.is_none() {
-                root_digest = Some(d.clone());
-            }
-            head_digest = Some(d);
-        }
+            None => false,
+        };
+
         let stored = get_str(o, "anchor_hash").unwrap_or_default();
-        if !mac_eq(&anchor_hash(o), &stored) {
-            vd.push(format!("anchor {}: anchor_hash mismatch (tampered)", i));
-        }
-        if let Some(key) = authority_key {
-            let s = seq.clone().unwrap_or_default();
-            let expected = anchor_signature(key, &s, &stored);
-            if !mac_eq(&get_str(o, "signature").unwrap_or_default(), &expected) {
-                vd.push(format!("anchor {}: HMAC signature invalid (tampered or foreign)", i));
+        let anchor_hash_valid = mac_eq(&anchor_hash(o), &stored);
+
+        let signature_valid = match authority_key {
+            Some(key) => {
+                let s = seq.clone().unwrap_or_default();
+                let expected = anchor_signature(key, &s, &stored);
+                mac_eq(&get_str(o, "signature").unwrap_or_default(), &expected)
             }
+            None => true,
+        };
+
+        prev_policy_indices.push(last_policy_idx);
+        let pol_input = pol.as_ref().map(|p| p.to_decision_input());
+        if pol_input.is_some() {
+            if root_policy_idx.is_none() {
+                root_policy_idx = Some(i);
+            }
+            last_policy_idx = Some(i);
         }
-        if let Some(p) = pol {
-            match &root_pol {
-                None => root_pol = Some(p.clone()),
-                Some(root) => {
-                    if let Err(r) = refinement_check(root, &p) {
-                        vd.push(format!("anchor {}: relaxes root policy ({})", i, r));
-                    }
-                    if let Some(pp) = &prev_pol {
-                        if let Err(r) = refinement_check(pp, &p) {
-                            vd.push(format!("anchor {}: relaxes previous policy ({})", i, r));
-                        }
+
+        anchor_inputs.push(PolicyAnchorInput {
+            seq_valid,
+            prev_hash_valid,
+            policy_digest_valid,
+            anchor_hash_valid,
+            signature_valid,
+            policy: pol_input,
+        });
+        prev = stored;
+    }
+
+    let reasons = decide_policy_lineage(&anchor_inputs, require_hmac, authority_key.is_some());
+    for r in &reasons {
+        match r {
+            LineageReason::EmptyChain => vd.push("policy anchor chain is empty"),
+            LineageReason::MissingAuthorityKey => {
+                vd.push("authority key not provided; anchor HMAC signatures cannot be checked");
+            }
+            LineageReason::SeqInvalid { idx } => {
+                if is_object[*idx] {
+                    match &seq_strs[*idx] {
+                        Some(s) => vd.push(format!("anchor {}: sequence gap (got {})", idx, s)),
+                        None => vd.push(format!("anchor {}: missing or non-integer seq", idx)),
                     }
                 }
             }
-            prev_pol = Some(p);
+            LineageReason::PrevHashInvalid { idx } => {
+                if is_object[*idx] {
+                    vd.push(format!("anchor {}: prev_hash mismatch", idx));
+                }
+            }
+            LineageReason::MissingPolicy { idx } => {
+                if is_object[*idx] && !policy_parse_failed[*idx] {
+                    vd.push(format!("anchor {}: missing policy", idx));
+                }
+            }
+            LineageReason::PolicyDigestInvalid { idx } => {
+                if is_object[*idx] {
+                    vd.push(format!("anchor {}: policy_digest mismatch", idx));
+                }
+            }
+            LineageReason::AnchorHashInvalid { idx } => {
+                if is_object[*idx] {
+                    vd.push(format!("anchor {}: anchor_hash mismatch (tampered)", idx));
+                }
+            }
+            LineageReason::SignatureInvalid { idx } => {
+                if is_object[*idx] {
+                    vd.push(format!("anchor {}: HMAC signature invalid (tampered or foreign)", idx));
+                }
+            }
+            LineageReason::RelaxesRoot { idx, err } => {
+                if let (Some(ri), Some(p)) = (root_policy_idx, &anchor_inputs[*idx].policy) {
+                    if let Some(rp) = &anchor_inputs[ri].policy {
+                        let msg = format_refinement_error(rp, p, err);
+                        vd.push(format!("anchor {}: relaxes root policy ({})", idx, msg));
+                    }
+                }
+            }
+            LineageReason::RelaxesPrev { idx, err } => {
+                if let (Some(pi), Some(p)) = (prev_policy_indices[*idx], &anchor_inputs[*idx].policy) {
+                    if let Some(pp) = &anchor_inputs[pi].policy {
+                        let msg = format_refinement_error(pp, p, err);
+                        vd.push(format!("anchor {}: relaxes previous policy ({})", idx, msg));
+                    }
+                }
+            }
         }
-        prev = stored;
     }
+
     (vd, root_digest, head_digest)
 }
 
