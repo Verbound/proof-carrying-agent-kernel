@@ -1,23 +1,23 @@
 # Verbound — Proof-Carrying Agent Kernel (PCAK)
 
 **Author:** Alexander Scott Lee  
-**Status:** v0.3.0 staged reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, audited `ed25519-dalek`) + machine-checked Lean 4 core specification (`spec-lean/`) + drop-in `verbound wrap` CLI (pre-incorporation)
+**Status:** v0.3.0 reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, using `ed25519-dalek`) + machine-checked Lean 4 core specification (`spec-lean/`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
 
-A standalone Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. The v0.2 core (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) is zero-dependency (Python stdlib only), while the v0.3 portable Ed25519 action certificate path (`certificates.py`) depends on the audited `cryptography` package. It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
+A standalone Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. The v0.2 core (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) is zero-dependency (Python stdlib only), while the v0.3 portable Ed25519 action certificate path (`certificates.py`) depends on the `cryptography` package (declared in `requirements.txt`). It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
 
 **v0.2 adds four inspectable engineering capabilities:**
 
-1. **`tcb-rs/` Rust Layer 1 verifier** (`std`-only for the v0.2 capability, proof, ledger, and policy-lineage checks; in v0.3 it adds audited `ed25519-dalek` for Ed25519 certificate verification) that re-verifies capability chains, action proofs, the HMAC-signed causal ledger, and policy lineage from JSON, with committed cross-language parity vectors minted by the Python reference.
+1. **`tcb-rs/` Rust Layer 1 verifier** (`std`-only for the v0.2 capability, proof, ledger, and policy-lineage checks; in v0.3 it adds `ed25519-dalek` for Ed25519 certificate verification) that re-verifies capability chains, action proofs, the HMAC-signed causal ledger, and policy lineage from JSON, with committed cross-language parity vectors minted by the Python reference.
 2. **Reference stdio JSON-RPC 2.0 MCP proxy** (`verbound_kernel/mcp_proxy.py`) that sits between MCP clients and a prototype subprocess stdio MCP tool server and enforces Verbound checks before any `tools/call` is forwarded.
 3. **Cumulative and sliding-window rate-limited budgets** stored in the SQLite WAL ledger and enforced inside `execute()`, including shared budgets across a delegated capability lineage.
 4. **Cryptographic policy lineage and non-relaxation anchors** (`PolicyAnchorChain`): every policy update is hash-chained and HMAC-signed from a root `Policy_0`, and any update that relaxes the root or current policy is rejected with a concrete counterexample witness.
 
 
-**v0.3.0 adds three staged engineering capabilities:**
+**v0.3.0 adds three engineering capabilities:**
 
-1. **Portable Ed25519 Action Certificates (`verbound_kernel/certificates.py`, `tcb-rs`):** Cross-organization action certificates signed with audited Python `cryptography` Ed25519 and verified in Rust with audited `ed25519-dalek` (`VerifyingKey::verify_strict`, `default-features = false`) via the `verify_certificate` CLI op. External verifiers validate action witnesses and `PolicyAnchorChain` non-relaxation using only the issuer's 32-byte public key (no shared HMAC secret), with 17 committed cross-language parity vectors (`tcb-rs/tests/cert_parity_vectors.json`). Verification authenticates the issuer only when the verifier pins the expected issuer public key (`expected_pubkey_hex` / `--pubkey-hex`) or supplies a non-empty `trusted_issuers` map; unpinned calls fail closed in Python, Rust, and `verbound verify-cert`. When `now` / `--now` is omitted, both Python and Rust evaluate expiry and not-yet-valid checks against the current Unix time rather than skipping them.
-2. **Machine-Checked Lean 4 Core Specification (`spec-lean/`):** Formal Lean 4 (`v4.37.1`, zero external Lean dependencies, zero `sorry`, zero custom axioms) proofs of capability attenuation / transitive non-escalation (I-2), structural-to-semantic policy refinement soundness and `PolicyAnchorChain` monotonic non-relaxation (I-4), and the combined boundary execution invariant. *Scope note:* this is a machine-checked specification model of the core invariants, not a formal proof of the Rust or Python implementation binaries.
-3. **Drop-In CLI (`verbound wrap` & `verbound verify-cert`):** Thin command-line wrapper (`python3 -m verbound_kernel wrap -- <child_mcp_cmd ...>` and `./bin/verbound`) launching the stdio JSON-RPC 2.0 MCP proxy around an arbitrary child MCP server process, plus `verify-cert` for offline certificate verification in Python or Rust.
+1. **Portable Ed25519 Action Certificates (`verbound_kernel/certificates.py`, `tcb-rs`):** Cross-organization action certificates signed with Python `cryptography` Ed25519 and verified in Rust with `ed25519-dalek` (`VerifyingKey::verify_strict`, `default-features = false`) via the `verify_certificate` CLI op. The Ed25519 signature authenticates the certificate fields (including the committed action, policy, capability, and proof digests) using only the issuer's 32-byte public key (no shared HMAC secret), with 17 committed cross-language parity vectors (`tcb-rs/tests/cert_parity_vectors.json`). Optional `ActionProof` and `PolicyAnchorChain` cross-checks verify digest consistency and chain non-relaxation when those artifacts are supplied; they do not authenticate the proof MAC or policy-anchor HMACs unless the corresponding material and authority key are also provided. Verification authenticates the issuer only when the verifier pins the expected issuer public key (`expected_pubkey_hex` / `--pubkey-hex`) or supplies a non-empty `trusted_issuers` map; unpinned calls fail closed in Python, Rust, and `verbound verify-cert`. When `now` / `--now` is omitted, both Python and Rust evaluate expiry and not-yet-valid checks against the current Unix time rather than skipping them.
+2. **Machine-Checked Lean 4 Core Specification (`spec-lean/`):** Formal Lean 4 (`v4.37.1`, zero external Lean dependencies, zero `sorry`, zero custom axioms) proofs of Layer 1 capability attenuation / transitive non-escalation, structural-to-semantic policy refinement soundness and `PolicyAnchorChain` monotonic non-relaxation (I-4), and the combined boundary execution invariant. *Scope note:* this is a machine-checked specification model of the core invariants, not a formal proof of the Rust or Python implementation binaries; the Lean capability model also omits `single_use` and privileged-argument refinement, so it is narrower than the runtime implementation checks.
+3. **Prototype CLI (`verbound wrap` & `verbound verify-cert`):** Prototype stdio MCP wrapper (`python3 -m verbound_kernel wrap -- <child_mcp_cmd ...>` and `./bin/verbound`) that launches the stdio JSON-RPC 2.0 MCP proxy around a child stdio MCP server process using the built-in demo policy (unmodified `tools/call` requests without `_verbound.agent_id` and `_verbound.capability` metadata are rejected; custom policy-file loading remains on the roadmap), plus `verify-cert` for offline certificate verification in Python or Rust.
 
 ### Reproduce v0.3.0 Verification
 
@@ -71,20 +71,20 @@ PCAK moves hard blast-radius invariants to a deterministic **execution boundary*
 
 ## Quickstart
 
-Requires **Python 3.10+** with **zero external dependencies** (standard library only). The Rust verifier additionally requires a stable Rust toolchain (`cargo`/`rustc`) and uses **no crates** (`std` only).
+Requires **Python 3.10+**. The v0.2 core modules (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) use the Python standard library only; the v0.3 Ed25519 certificate path (`certificates.py`, `cli.py`) requires the `cryptography` package (see `requirements.txt`). The Rust verifier (`tcb-rs/`) requires a stable Rust toolchain (`cargo`/`rustc`); its v0.2 verification modules are `std`-only, and v0.3 adds `ed25519-dalek` (`default-features = false`) for Ed25519 certificate verification.
 
 ```bash
-# Build the Rust verifier first: the full 83-test suite, including the Rust CLI
+# Build the Rust verifier first: the full 89-test suite, including the Rust CLI
 # parity test, requires `cd tcb-rs && cargo build --release` (otherwise that test is skipped).
 cd tcb-rs && cargo build --release && cd ..
 
-# Run the full 83-test suite (strict zero-warning mode).
+# Run the full 89-test suite (strict zero-warning mode).
 python3 -W error::ResourceWarning -m unittest
 
 # Run the 3-way security & invariant benchmark
 python3 -m verbound_kernel.benchmark
 
-# Build and test the Rust Layer 1 verifier (std v0.2 core + audited ed25519-dalek certificates) + parity vectors
+# Build and test the Rust Layer 1 verifier (std v0.2 core + ed25519-dalek certificates) + parity vectors
 cd tcb-rs && cargo build --release && cargo test && cd ..
 
 # Start the out-of-process stdio JSON-RPC kernel boundary server
@@ -95,9 +95,9 @@ python3 -m verbound_kernel.mcp_proxy --mock-upstream
 ```
 
 Verified results on this repository:
-- **Unit tests:** `83/83 OK` (the original 65, plus 15 v0.2 tests, plus 3 CLO redline regression tests), zero `ResourceWarning`s, including a 16-thread TOCTOU double-spend race test, SQLite WAL persistence/tamper tests, saga/irreversible-gate tests, Sybil lease tests, symbolic unbounded counterexample tests, a real subprocess stdio IPC test, cumulative/rate budget tests with a 12-thread burst, policy-lineage non-relaxation tests, reference subprocess MCP proxy tests, and cross-language parity checks.
+- **Unit tests:** `89/89 OK` (83 in `test_kernel.py`, 4 in `test_certificates.py`, and 2 in `test_cli.py`), zero `ResourceWarning`s, including a 16-thread TOCTOU double-spend race test, SQLite WAL persistence/tamper tests, saga/irreversible-gate tests, Sybil lease tests, symbolic unbounded counterexample tests, a real subprocess stdio IPC test, cumulative/rate budget tests with a 12-thread burst, policy-lineage non-relaxation tests, reference subprocess MCP proxy tests, Ed25519 certificate tests, CLI wrapper tests, and cross-language parity checks.
 - **Benchmark:** `8/8 PASS`.
-- **Rust verifier:** `cargo test` passes 20 library unit tests plus the parity integration test, which checks all 41 committed Python-minted vectors (9 valid, 32 adversarial) across `verify_capability_chain`, `verify_proof`, `verify_ledger`, and `verify_policy_lineage`.
+- **Rust verifier:** `cargo test --offline` passes 22 library unit tests plus the parity integration tests, which check 41 committed Python-minted v0.2 vectors (9 valid, 32 adversarial) across `verify_capability_chain`, `verify_proof`, `verify_ledger`, and `verify_policy_lineage`, plus 17 committed Python-minted Ed25519 certificate vectors across `verify_certificate`.
 
 ---
 
@@ -131,8 +131,14 @@ Scenario 1 is intentionally included to show where static policy gateways alread
 - `verbound_kernel/boundary.py` — Out-of-process newline-delimited JSON-RPC over stdio server (`BoundaryServer`) and client (`BoundaryClient`).
 - `verbound_kernel/baseline_gateway.py` — `KeywordBlocklistGateway` and `StaticPolicyGateway`.
 - `verbound_kernel/benchmark.py` — 8-scenario 3-way benchmark runner.
-- `verbound_kernel/test_kernel.py` — 83-test unit, concurrency, persistence, symbolic-proof, subprocess IPC, budget, policy-lineage, MCP proxy, and cross-language parity test suite.
-- `tcb-rs/` — Rust Layer 1 verifier library and stdio JSON CLI (`verbound-tcb`): `std`-only for the v0.2 capability/proof/ledger/lineage checks, plus audited `ed25519-dalek` (`default-features = false`) for v0.3 Ed25519 action certificates; `tcb-rs/tests/parity_vectors.json` (41 v0.2 vectors) and `tcb-rs/tests/cert_parity_vectors.json` (17 Ed25519 vectors) hold the committed Python-minted parity vectors checked by `tcb-rs/tests/parity.rs` and `tcb-rs/tests/cert_parity.rs`.
+- `verbound_kernel/certificates.py` — v0.3 portable Ed25519 action certificate issuer and verifier (using Python `cryptography`).
+- `verbound_kernel/cli.py` & `bin/verbound` — v0.3 prototype `verbound wrap` stdio MCP wrapper CLI (built-in demo policy; requires `_verbound` metadata on `tools/call`) and `verbound verify-cert` offline certificate verifier CLI.
+- `verbound_kernel/test_kernel.py` — 83-test core kernel unit, concurrency, persistence, symbolic-proof, subprocess IPC, budget, policy-lineage, MCP proxy, and v0.2 cross-language parity test suite (part of the 89-test Python suite).
+- `verbound_kernel/test_certificates.py` — 4-test portable Ed25519 action certificate and cross-language parity test suite.
+- `verbound_kernel/test_cli.py` — 2-test `verbound wrap` and `verbound verify-cert` CLI test suite.
+- `tcb-rs/` — Rust Layer 1 verifier library and stdio JSON CLI (`verbound-tcb`): `std`-only for the v0.2 capability/proof/ledger/lineage checks, plus `ed25519-dalek` (`default-features = false`) for v0.3 Ed25519 action certificates; `tcb-rs/tests/parity_vectors.json` (41 v0.2 vectors) and `tcb-rs/tests/cert_parity_vectors.json` (17 Ed25519 vectors) hold the committed Python-minted parity vectors checked by `tcb-rs/tests/parity.rs` and `tcb-rs/tests/cert_parity.rs`.
+- `spec-lean/` — Machine-checked Lean 4 core specification (`VerboundSpec/Core.lean`) proving Layer 1 capability attenuation and I-4 policy-lineage non-relaxation (zero external Lean dependencies, zero `sorry`, zero custom axioms; omits `single_use` and privileged-argument refinement).
+- `requirements.txt` — Python dependency declaration (`cryptography`) for the v0.3 Ed25519 certificate path.
 - `docs/post-gateway-manifesto.md` — Architecture thesis and roadmap.
 
 ---
@@ -154,7 +160,7 @@ Verbound builds directly on established systems security and recent agent-securi
 
 ### 1. Rust Layer 1 verifier (`tcb-rs/`)
 
-A Rust port of the Layer 1 verification checks (`std`-only for the four v0.2 ops below; v0.3 adds audited `ed25519-dalek` for `verify_certificate`). It reads one JSON request (or an array of requests) on stdin and writes `{"ok": bool, "errors": [...]}`:
+A Rust port of the Layer 1 verification checks (`std`-only for the four v0.2 ops below; v0.3 adds `ed25519-dalek` for `verify_certificate`). It reads one JSON request (or an array of requests) on stdin and writes `{"ok": bool, "errors": [...]}`:
 
 - `verify_capability_chain`: HMAC-SHA256 capability MACs (constant-time comparison), attenuate-only ancestry (actions, resources, recipients, `max_amount`, `expires_at`, `single_use`), revocation of any ancestor, consumption, and expiry.
 - `verify_proof`: proof seal, policy digest, state-root and history-hash freshness, capability binding, holder and action checks.
@@ -201,9 +207,9 @@ Note: the cumulative ceiling is evaluated over the same sliding `window_seconds`
 Even after hardening the Python reference and adding the stdio IPC boundary and the v0.2 capabilities, this repository is **not yet the production Rust kernel**. Remaining gaps are documented explicitly:
 
 1. **Specification proof vs. implementation proof:** `spec-lean/` provides a machine-checked Lean 4 specification proof of capability non-escalation and policy-lineage non-relaxation (zero `sorry`), and `tcb-rs/` is cross-checked against Python via 58 parity vectors (41 v0.2 + 17 Ed25519). However, there is not yet a Verus/Aeneas formal proof of the Rust verifier binary itself.
-2. **Local SQLite WAL & symmetric internal crypto:** `Ed25519ActionCertificate` provides audited asymmetric Ed25519 verification (`ed25519-dalek` `verify_strict` / Python `cryptography`) for portable action certificates, while `CausalLedger`, `ActionProof`, and `PolicyAnchorChain` internal seals still use symmetric HMAC-SHA256 (hand-rolled `std` SHA-256/HMAC in `tcb-rs/src/crypto.rs`) persisted in local SQLite WAL without an external transparency log or HSM/KMS key storage.
+2. **Local SQLite WAL & symmetric internal crypto:** `Ed25519ActionCertificate` provides asymmetric Ed25519 verification (`ed25519-dalek` `verify_strict` / Python `cryptography`) for portable action certificates, while `CausalLedger`, `ActionProof`, and `PolicyAnchorChain` internal seals still use symmetric HMAC-SHA256 (hand-rolled `std` SHA-256/HMAC in `tcb-rs/src/crypto.rs`) persisted in local SQLite WAL without an external transparency log or HSM/KMS key storage.
 3. **Coalition collusion on I-3:** `LeaseRegistry` blocks unauthenticated Sybil string spoofing via `PrincipalCredential`, but two legitimately registered principals coordinating out-of-band can still jointly hold capacity up to the sum of their individual shares.
-4. **No production REST, SQL, or cloud adapters or latency benchmarks yet:** `boundary.py` demonstrates stdio JSON-RPC isolation and `verbound wrap` (`cli.py` + `mcp_proxy.py`) wraps stdio MCP servers, but production REST, SQL, and cloud IAM adapters, custom policy-file loading in `verbound wrap`, and Rust throughput/latency benchmarks remain on the roadmap.
+4. **No production REST, SQL, or cloud adapters or latency benchmarks yet:** `boundary.py` demonstrates stdio JSON-RPC isolation and `verbound wrap` (`cli.py` + `mcp_proxy.py`) provides a prototype stdio MCP wrapper using the built-in demo policy and requiring `_verbound` metadata on `tools/call`, while production REST, SQL, and cloud IAM adapters, custom policy-file loading in `verbound wrap`, and Rust throughput/latency benchmarks remain on the roadmap.
 5. **Budget and policy-lineage keys and configuration:** budget configuration and capability issuance state are held in memory (usage rows and policy anchors persist in SQLite WAL), cumulative ceilings are evaluated over a sliding window, and ledger/policy-anchor signatures are symmetric HMAC-SHA256 keys held by the boundary rather than asymmetric HSM/KMS-backed signatures.
 
 ---

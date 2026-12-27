@@ -1,8 +1,8 @@
 //! Cross-language Ed25519 action certificate parity tests.
 //!
 //! Every vector in tests/cert_parity_vectors.json was minted by the Python
-//! reference (`verbound_kernel.certificates`, using audited `cryptography` Ed25519).
-//! The Rust verifier (`verbound_tcb`, using audited `ed25519-dalek` `verify_strict`)
+//! reference (`verbound_kernel.certificates`, using `cryptography` Ed25519).
+//! The Rust verifier (`verbound_tcb`, using `ed25519-dalek` `verify_strict`)
 //! must reproduce the recorded `expected_ok` verdict for every vector.
 
 use std::collections::BTreeMap;

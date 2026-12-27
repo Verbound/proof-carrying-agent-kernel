@@ -786,7 +786,7 @@ pub fn find_cap<'a>(caps: &'a [JsonValue], id: &str) -> Option<&'a Obj> {
 
 
 // ---------------------------------------------------------------------------
-// Portable Ed25519 action certificates (audited ed25519-dalek verify_strict)
+// Portable Ed25519 action certificates (ed25519-dalek verify_strict)
 // ---------------------------------------------------------------------------
 
 pub const CERT_DOMAIN_PREFIX: &[u8] = b"verbound:action-cert:v1:";
@@ -896,7 +896,12 @@ fn verify_policy_lineage_inner(
     (vd, root_digest, head_digest)
 }
 
-/// Verify a portable Ed25519 action certificate using audited `ed25519_dalek::VerifyingKey::verify_strict`.
+/// Verify a portable Ed25519 action certificate using `ed25519_dalek::VerifyingKey::verify_strict`.
+///
+/// The Ed25519 signature authenticates the certificate fields (including committed digests).
+/// Optional `proof` and `policy_anchors` cross-checks verify digest consistency and chain
+/// non-relaxation when supplied; they do not authenticate proof MACs or anchor HMACs unless
+/// the corresponding material and `ctx.authority_key` are supplied.
 ///
 /// Fails closed on:
 /// - missing/malformed fields or unsupported `cert_version`

@@ -1,0 +1,3 @@
+# Required for v0.3 portable Ed25519 action certificates (verbound_kernel/certificates.py, cli.py).
+# Core v0.2 kernel modules (capabilities.py, causal.py, boundary.py, mcp_proxy.py) remain Python stdlib-only.
+cryptography>=42.0.0

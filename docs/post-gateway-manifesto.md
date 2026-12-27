@@ -131,8 +131,8 @@ We keep this long-horizon theory explicitly separated from Verbound's commercial
 
 Ideas without runnable code are easy to dismiss, and prototypes misrepresented as production systems deserve to be dismissed. Here is the exact line between what is live in the repository today and what Verbound is building next:
 
-### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary + v0.2 Capabilities
-The open-source repository (`proof-carrying-agent-kernel`, Python 3 stdlib plus a `std`-only Rust verifier, zero external dependencies, 83 passing unit tests with zero warnings, 8/8 3-way benchmark scenarios) implements:
+### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary + v0.2 & v0.3 Capabilities
+The open-source repository (`proof-carrying-agent-kernel`, with Python 3 stdlib-only v0.2 core modules, a Rust Layer 1 verifier that is `std`-only for v0.2 checks and adds `ed25519-dalek` for v0.3 certificates alongside Python `cryptography`, 89 passing Python unit tests with zero warnings, 22 Rust library unit tests + 58 cross-language parity vectors, a machine-checked Lean 4 core specification, and 8/8 3-way benchmark scenarios) implements:
 - Boundary-owned `ProvenanceAuthority` with HMAC-authenticated frozen `TrackedValue`s (rejecting unwrapped/forged provenance) and per-action privileged-argument checks (`write_record.value`);
 - Immutable `CapabilityToken`s and `ActionProof`s with full attenuate-only ancestry walks (including `max_amount` and expiry) and `RLock`-atomic execution preventing concurrent TOCTOU double-spend;
 - Durable SQLite WAL + SHA-256 + HMAC-SHA256 `CausalLedger` (I-1) with tamper, deletion, and key-mismatch detection;
@@ -144,7 +144,8 @@ The open-source repository (`proof-carrying-agent-kernel`, Python 3 stdlib plus 
 - v0.2: cumulative and sliding-window rate-limited budgets per principal and per capability lineage, recorded in SQLite WAL and enforced inside `execute()`;
 - v0.2: cryptographic policy lineage (`PolicyAnchorChain`), with hash-chained, HMAC-signed policy anchors rooted at `Policy_0`, exact symbolic non-relaxation checks, and fail-closed verification of the persisted lineage on restart;
 - v0.2: a reference stdio JSON-RPC 2.0 MCP proxy (`verbound_kernel/mcp_proxy.py`) wrapping a prototype subprocess MCP server, with operator control-token gating of `verbound/*` control-plane RPCs;
-- v0.2: a zero-dependency Rust Layer 1 verifier (`tcb-rs/`) cross-checked against the Python reference through committed parity vectors.
+- v0.2: a `std`-only Rust Layer 1 verifier core (`tcb-rs/`) cross-checked against the Python reference through 41 committed parity vectors;
+- v0.3: portable Ed25519 action certificates (`verbound_kernel/certificates.py` using `cryptography`, verified in `tcb-rs` using `ed25519-dalek`, with 17 committed parity vectors), a machine-checked Lean 4 specification of Layer 1 capability attenuation and I-4 policy-lineage non-relaxation (`spec-lean/`, omitting `single_use` and privileged-argument refinement), and a prototype `verbound wrap` / `verbound verify-cert` CLI (`verbound_kernel/cli.py`, using the built-in demo policy and requiring `_verbound` metadata).
 
 **Known remaining prototype gaps (documented in the README):** not yet a machine-checked Lean 4 / Verus verifier binary, local SQLite WAL without external transparency-log anchoring, non-coalition lease caps across legitimately registered principals, in-memory budget configuration and capability issuance state (principal-scoped usage rows persist across restarts, while capability-lineage budgets reset on restart unless lineage IDs are pinned or persisted), and no production REST/SQL/cloud adapters or Rust latency benchmarks yet. The SQLite WAL cumulative/rate budgets and the reference stdio MCP proxy are implemented in the prototype; production REST, SQL, and cloud adapters and Rust latency benchmarks remain on the roadmap.
 

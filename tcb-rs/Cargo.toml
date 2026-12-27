@@ -4,7 +4,7 @@ version = "0.3.0"
 edition = "2021"
 authors = ["Alexander Scott Lee"]
 repository = "https://github.com/verbound/proof-carrying-agent-kernel"
-description = "Verbound Proof-Carrying Agent Kernel: Rust Layer 1 verifier prototype with audited Ed25519 certificate verification (stdio JSON CLI)"
+description = "Verbound Proof-Carrying Agent Kernel: Rust Layer 1 verifier prototype with Ed25519 certificate verification (stdio JSON CLI)"
 license = "MIT"
 
 [dependencies]

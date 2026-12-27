@@ -4,7 +4,7 @@
 This module formalizes and machine-checks two core invariants of the Verbound
 Proof-Carrying Agent Kernel (PCAK) with zero `sorry` and zero custom axioms:
 
-1. **Capability Attenuation & Transitive Non-Escalation (I-2):**
+1. **Layer 1 Capability Attenuation & Transitive Non-Escalation:**
    Every valid delegation chain of arbitrary length from a root capability `r`
    to a leaf capability `leaf` attenuates `r`. No sequence of delegations can
    widen allowed actions, resources, recipients, amount ceiling, or expiry.
@@ -16,7 +16,9 @@ Proof-Carrying Agent Kernel (PCAK) with zero `sorry` and zero custom axioms:
 
 **Scope boundary:** This is a machine-checked specification model of the core
 invariants. It is **not** a formal proof of the Rust (`tcb-rs`) or Python
-(`verbound_kernel`) implementation binaries themselves.
+(`verbound_kernel`) implementation binaries themselves. The Lean capability model
+also omits `single_use` and privileged-argument refinement, so it is narrower
+than the runtime implementation checks.
 -/
 
 namespace VerboundSpec
@@ -45,7 +47,7 @@ theorem subset_trans {xs ys zs : List String}
   exact h2 x (h1 x hx)
 
 -- ===========================================================================
--- 1. Capability Attenuation & Transitive Non-Escalation (I-2)
+-- 1. Layer 1 Capability Attenuation & Transitive Non-Escalation
 -- ===========================================================================
 
 structure Capability where
@@ -87,7 +89,7 @@ inductive ValidCapChain : Capability → Capability → Prop where
       (hatt : Attenuates child mid) :
       ValidCapChain r child
 
-/-- Main Theorem (I-2): Any valid delegation chain of arbitrary length
+/-- Main Theorem (Layer 1 Capability Attenuation): Any valid delegation chain of arbitrary length
     from `r` to `leaf` satisfies `Attenuates leaf r`. -/
 theorem valid_chain_non_escalation {r leaf : Capability}
     (h : ValidCapChain r leaf) : Attenuates leaf r := by

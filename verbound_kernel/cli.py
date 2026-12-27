@@ -1,9 +1,11 @@
-"""Drop-in Verbound CLI (verbound wrap and verbound verify-cert).
+"""Prototype Verbound CLI (verbound wrap and verbound verify-cert).
 
-Thin command-line wrapper over verbound_kernel.mcp_proxy and
-verbound_kernel.certificates:
+Thin prototype stdio MCP wrapper over verbound_kernel.mcp_proxy and
+verbound_kernel.certificates. `verbound wrap` uses the built-in demo policy
+and requires Verbound metadata (`_verbound.agent_id` and `_verbound.capability`)
+on `tools/call` requests:
 
-  # Wrap any stdio JSON-RPC 2.0 MCP server process:
+  # Wrap a child stdio JSON-RPC 2.0 MCP server process (built-in demo policy):
   python3 -m verbound_kernel wrap -- <child_mcp_command ...>
 
   # Wrap the built-in mock MCP server for local smoke testing:
@@ -112,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_wrap = sub.add_parser(
         "wrap",
-        help="Wrap a stdio JSON-RPC 2.0 MCP server process with Verbound enforcement",
+        help="Prototype stdio MCP wrapper using the built-in demo policy (requires _verbound metadata on tools/call)",
     )
     p_wrap.add_argument("--db", default=":memory:", help="SQLite WAL path (default: :memory:)")
     p_wrap.add_argument("--control-token", default=None, help="Operator control token for verbound/* RPCs")

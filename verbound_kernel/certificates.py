@@ -1,6 +1,6 @@
 """Portable Ed25519 action certificates for cross-organization verification.
 
-Uses the audited `cryptography` package (OpenSSL/BoringSSL Ed25519) for key
+Uses the `cryptography` package (OpenSSL/BoringSSL Ed25519) for key
 generation, signing, and verification — never hand-rolled curve arithmetic.
 Certificates are canonically JSON-encoded and cross-verified by `tcb-rs`
 using `ed25519-dalek`'s `VerifyingKey::verify_strict`.
@@ -277,6 +277,13 @@ def verify_ed25519_certificate(
     authority_key: bytes | None = None,
 ) -> tuple[bool, list[str]]:
     """Verify a portable Ed25519 action certificate. Returns (ok, errors).
+
+    The Ed25519 signature authenticates the certificate fields (including the
+    committed action, policy, capability, and proof digests) using the issuer's
+    public key. Optional `proof` and `policy_anchors` cross-checks verify digest
+    consistency and chain non-relaxation when supplied; they do not authenticate
+    the proof MAC or policy-anchor HMACs unless the corresponding material and
+    `authority_key` are also supplied.
 
     Fails closed unless the caller pins expected_pubkey_hex or supplies a
     non-empty trusted_issuers mapping. When now is omitted (None),

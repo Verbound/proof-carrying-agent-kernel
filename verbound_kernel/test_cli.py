@@ -1,4 +1,4 @@
-"""Tests for the drop-in verbound wrap and verbound verify-cert CLI."""
+"""Tests for the prototype verbound wrap and verbound verify-cert CLI."""
 
 from __future__ import annotations
 

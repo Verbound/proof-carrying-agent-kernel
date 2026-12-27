@@ -1401,7 +1401,7 @@ class TestV02MCPProxy(unittest.TestCase):
         with MCPProxyClient(control_token=MCP_OPERATOR_TOKEN) as c:
             init = c.request("initialize", {
                 "protocolVersion": "2024-11-05", "capabilities": {},
-                "clientInfo": {"name": "verbound-test", "version": "0.2.0"},
+                "clientInfo": {"name": "verbound-test", "version": "0.3.0"},
             })
             self.assertEqual(init["jsonrpc"], "2.0")
             self.assertEqual(init["result"]["serverInfo"]["name"], "verbound-mock-mcp-server")

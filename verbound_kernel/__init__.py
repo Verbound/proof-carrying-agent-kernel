@@ -7,7 +7,9 @@ Policy Lineage (Cryptographic Non-Relaxation Anchors),
 Out-of-Process JSON-RPC Boundary (`verbound_kernel.boundary`),
 and Stdio MCP Proxy (`verbound_kernel.mcp_proxy`).
 
-Zero external dependencies: Python 3 standard library only.
+Core v0.2 modules (capabilities, causal, boundary, mcp_proxy) use the Python 3
+standard library only; the v0.3 Ed25519 certificate path (certificates, cli)
+requires the `cryptography` package (see requirements.txt).
 """
 from .capabilities import (
     ActionProof,
@@ -60,7 +62,7 @@ from .mcp_proxy import (
     MockMCPToolServer,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = [
     "ActionProof",
     "ActionRequest",
