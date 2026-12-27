@@ -1,6 +1,6 @@
 # Verbound Threat Model & Trusted Computing Base (v0.7)
 
-**Status:** Threat-model document for the Verbound reference prototype (v0.7, staged for review).  
+**Status:** Threat-model document for the Verbound reference prototype (v0.7).  
 This document defines the prototype's trust boundaries, adversary classes, explicit trusted computing base (TCB), and disclosed residual risks. It is a **threat-model document**, not a completed end-to-end security proof, and it is **not** evidence that the prototype is independently trustworthy.
 
 ---
