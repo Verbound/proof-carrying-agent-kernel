@@ -161,7 +161,7 @@ The production build targets an isolated **Rust + formal/SMT (Z3 / Lean 4 / Veru
 I am building Verbound in the open and looking for three groups right now:
 
 1. **Founding Formal-Methods & Systems Engineers:** If you build in Rust, Lean 4, Verus, Coq, Z3, capability kernels, or verified runtimes and want to own the production kernel architecture from line one, let's talk.
-2. **Security & Exploit Researchers:** Clone the Python prototype, read the documented limitations, and push on the capability, provenance, IPC boundary, and causal-invariant model. Concrete counterexamples directly shape the production spec.
+2. **Security & Exploit Researchers:** Clone the prototype, read the threat model and disclosed residual risks in [`docs/threat-model.md`](threat-model.md), and push on the capability, provenance, IPC boundary, and causal-invariant model. Concrete counterexamples directly shape future versions.
 3. **Enterprise CISOs & Heads of AI:** If your team is evaluating how to safely govern high-stakes agent workflows (treasury, infrastructure, IAM, or regulated pipelines), I am convening a small group of founding design partners for collaborative threat-modeling and architecture sessions to shape the first production adapters.
 
 ---

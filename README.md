@@ -1,7 +1,7 @@
 # Verbound — Proof-Carrying Agent Kernel (PCAK)
 
 **Author:** Alexander Scott Lee  
-**Status:** v0.5.0 reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, using `ed25519-dalek`) + machine-checked Lean 4 core specification (`spec-lean/`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
+**Status:** v0.6.0 reference prototype: Python 3 kernel + Rust Layer 1 verifier (`tcb-rs`, using `ed25519-dalek`) + executable Lean 4 Layer 1 decision core (`spec-lean/`, `verbound-decide-lean`) + threat model (`docs/threat-model.md`) + prototype `verbound wrap` stdio MCP wrapper CLI (pre-incorporation)
 
 A standalone Python 3 reference implementation of the **Verbound Proof-Carrying Agent Kernel (PCAK)**. The v0.2 core (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) is zero-dependency (Python stdlib only), while the Ed25519 action certificate and signed irreversible-stock replenishment paths (`certificates.py`, `stock_budget.py`) depend on the `cryptography` package (declared in `requirements.txt`). It models **Layer 1** (sealed provenance and constructive capability-checked execution witnesses), **Layer 2** (durable causal auditability, classified effect/saga rollback, authenticated resource leases, and exact unbounded policy equivalence), **Oracle Layer 3** (symbolic monotonic policy refinement), and an **out-of-process stdio JSON-RPC boundary** demonstrating OS-level secret isolation.
 
@@ -31,20 +31,32 @@ A standalone Python 3 reference implementation of the **Verbound Proof-Carrying 
 2. **Persisted Sealed Stock Policy & Fail-Closed Restart (`BudgetLedger`, `VerboundKernel`):** `IrreversibleStockPolicy` and pinned `trusted_authorities` are persisted and HMAC-SHA256-sealed in SQLite (`stock_policy_state`). **Exact restart rule:** if no stock policy was ever configured and no `irreversible_usage`, `irreversible_usage_heads`, or `stock_replenishments` rows exist for a scope, `check_irreversible_stock` returns no error (preserving backward compatibility for deployments that do not use the stock cap); if any persisted stock policy, usage row, usage head, or replenishment exists for a scope, a valid HMAC-sealed `stock_policy_state` row and intact usage chain are required, so restarting without reapplying the policy continues enforcing the persisted cap, while missing/tampered policy rows or a wrong/missing seal key reject irreversible actions (fail closed). `verify_stock_ledger` continues to skip replenishment expiry unless `check_expiry_at` is supplied; `apply_stock_replenishment` continues to check expiry against the current clock when `now` is omitted.
 3. **v0.5 Stock-Hardening Regression Suite (`verbound_kernel/test_v05.py`):** 14 regression tests covering middle/tail deletion, table truncation, row reordering, in-place edits, head tampering/deletion, restart without reapplying policy, wrong seal key, deleted/tampered persisted policy, signed replenishment after restart when the chain is intact (and rejection when tampered), backward compatibility without stock configuration, expiry semantics, the stdio MCP proxy path, and all 28 committed Python/Rust stock parity vectors.
 
-### Reproduce v0.5.0 Verification
+**v0.6.0 adds three capabilities:**
+
+1. **Executable Lean 4 Layer 1 Decision Core (`spec-lean/VerboundSpec/DecisionCore.lean`, `verbound-decide-lean`):** Executable, decidable Lean 4 functions (`decideCapabilityChain`, `decideActionProof`, `decidePolicyRefinement`, `decidePolicyLineage`) covering duplicate-ID and cycle rejection, revocation, leaf consumption, expiry, exact arbitrary-precision decimal `max_amount` and policy bounds, `single_use` monotonicity, `amount_actions`, and `privileged_args`/`action_privileged_args`, with soundness theorems proved directly over the executable Lean functions (zero `sorry`, zero custom axioms; only standard Lean axioms `propext`, `Classical.choice`, `Quot.sound`). Compiled via `lake build` to `.lake/build/bin/verbound-decide-lean` and differentially cross-checked against `tcb-rs` and Python in `verbound_kernel/test_lean_differential.py` across 151 cases (34 committed Layer 1 parity vectors + 17 adversarial edge cases + 100 seeded randomized cases). *Explicit TCB boundary:* Lean 4 checks the Lean decision core, **not** the running Rust (`tcb-rs`) or Python (`verbound_kernel`) binaries; differential agreement is testing evidence, not a formal equivalence proof. JSON parsing, hand-rolled SHA-256/HMAC in `tcb-rs/src/crypto.rs`, `ed25519-dalek`, Python `cryptography`, compilers, the Lean kernel/runtime, key storage, SQLite, and the host OS remain trusted.
+2. **Threat-Model Document (`docs/threat-model.md`):** Plain-language threat model documenting trust boundaries, prior art (Necula proof-carrying code, object-capability systems, and later agent-security work), the verified-vs-trusted TCB table, adversary classes A1–A5, and all consolidated v0.5 residual risks (local HMAC-SHA256 seals, SQLite write access + local seal key forgery, simultaneous 4-table stock wipe, offline `verify_stock_ledger` unsealed-payload downgrade, in-memory capability/budget state, `amount_actions` scope, single-registry lease floor, prototype `verbound wrap` limits, and hand-rolled crypto/JSON parsing). Stronger external anchoring (an external transparency log or externally held signed checkpoints) is explicitly out of scope for v0.6; this document is a threat model, not a completed security proof or evidence of independent trustworthiness.
+3. **Five Stdio MCP Attack Traces & Rough Local Overhead Harness (`examples/mcp_attack_traces.py`, `examples/bench_overhead.py`):** Five deterministic prototype traces over the stdio MCP path (cross-tool provenance taint, multi-hop delegation escalation & ancestor revocation, durable stock exhaustion across restart + Ed25519 replenishment, unauthenticated control-plane call rejection `-32003`, and cross-verifier check through `verbound-tcb` and `verbound-decide-lean`) with static-gateway baseline contrasts, plus a reproducible local overhead script. *Framing note:* these are prototype traces and rough single-machine measurements—not realistic production-workload enforcement, drop-in use, or production latency. `verbound wrap` uses the built-in demo policy and rejects unmodified `tools/call` requests. Rough local single-machine medians: direct stdio MCP `tools/call` `0.037 ms`; proxied stdio MCP `0.461 ms` (`:memory:`, `+0.424 ms`) and `0.949 ms` (SQLite WAL, `+0.912 ms`); `verbound-tcb` single spawn `0.784 ms` and 41-vector parity batch `4.628 ms`; `verbound-decide-lean` single spawn `42.085 ms` and 34-vector Layer 1 batch `43.596 ms`.
+
+### Reproduce v0.6.0 Verification
+
+Build the Rust verifier and Lean 4 decision core **first**, then run the full Python suite so all Rust and Lean differential tests execute without skipping:
 
 ```bash
-# 1. Python kernel, certificate, CLI, v0.4, and v0.5 tests (116 tests)
-python3 -W error::ResourceWarning -m unittest discover
+# 1. Build & test Rust verifier (27 unit tests + 41 v0.2 + 17 Ed25519 + 28 stock-ledger parity vectors)
+cd tcb-rs && cargo build --release && cargo test --offline && cd ..
 
-# 2. Comparative security benchmark (8/8 scenarios)
+# 2. Build Lean 4 specification & executable decision core (requires elan / Lean 4.37.1)
+cd spec-lean && lake build && cd ..
+
+# 3. Full Python suite (121 tests: kernel, certs, CLI, v0.4, v0.5, Lean differential, v0.6 examples)
+python3 -W error::ResourceWarning -m unittest discover -s verbound_kernel -p 'test_*.py'
+
+# 4. Five stdio MCP attack traces & rough local overhead measurements
+python3 -W error::ResourceWarning examples/mcp_attack_traces.py
+python3 -W error::ResourceWarning examples/bench_overhead.py
+
+# 5. Illustrative 8-scenario comparison script
 python3 -m verbound_kernel.benchmark
-
-# 3. Rust verifier tests (27 unit tests + 41 v0.2 + 17 Ed25519 + 28 stock-ledger parity vectors)
-cd tcb-rs && cargo test --offline
-
-# 4. Lean 4 machine-checked core specification (requires elan / Lean 4.37.1)
-cd spec-lean && lake build
 ```
 
 > **Repository URL:** `https://github.com/verbound/proof-carrying-agent-kernel`
@@ -86,12 +98,12 @@ PCAK moves hard blast-radius invariants to a deterministic **execution boundary*
 Requires **Python 3.10+**. The v0.2 core modules (`capabilities.py`, `causal.py`, `boundary.py`, `mcp_proxy.py`) use the Python standard library only; the v0.3 Ed25519 certificate path (`certificates.py`, `cli.py`) requires the `cryptography` package (see `requirements.txt`). The Rust verifier (`tcb-rs/`) requires a stable Rust toolchain (`cargo`/`rustc`); its v0.2 verification modules are `std`-only, and v0.3 adds `ed25519-dalek` (`default-features = false`) for Ed25519 certificate verification.
 
 ```bash
-# Build the Rust verifier first: the full 116-test suite, including the Rust CLI
-# parity test, requires `cd tcb-rs && cargo build --release` (otherwise that test is skipped).
+# Build the Rust verifier and Lean decision core first so all parity and differential tests run.
 cd tcb-rs && cargo build --release && cd ..
+cd spec-lean && lake build && cd ..
 
-# Run the full 116-test suite (strict zero-warning mode).
-python3 -W error::ResourceWarning -m unittest
+# Run the full 121-test suite (strict zero-warning mode).
+python3 -W error::ResourceWarning -m unittest discover -s verbound_kernel -p 'test_*.py'
 
 # Run the 3-way security & invariant benchmark
 python3 -m verbound_kernel.benchmark
@@ -107,7 +119,7 @@ python3 -m verbound_kernel.mcp_proxy --mock-upstream
 ```
 
 Verified results on this repository:
-- **Unit tests:** `116/116 OK` (83 in `test_kernel.py`, 4 in `test_certificates.py`, 2 in `test_cli.py`, 13 in `test_v04.py`, and 14 in `test_v05.py`), zero `ResourceWarning`s, including a 16-thread TOCTOU double-spend race test, SQLite WAL persistence/tamper tests, saga/irreversible-gate tests, Sybil lease tests, symbolic unbounded counterexample tests, a real subprocess stdio IPC test, cumulative/rate budget tests with a 12-thread burst, policy-lineage non-relaxation tests, reference subprocess MCP proxy tests, Ed25519 certificate tests, CLI wrapper tests, durable irreversible-stock tests, sealed usage-chain and fail-closed restart tests, global lease-floor tests, and cross-language parity checks.
+- **Unit tests:** `121/121 OK` (83 in `test_kernel.py`, 4 in `test_certificates.py`, 2 in `test_cli.py`, 13 in `test_v04.py`, 14 in `test_v05.py`, 3 in `test_lean_differential.py` covering 151 Lean/Rust/Python differential cases, and 2 in `test_v06_examples.py`), zero `ResourceWarning`s, including a 16-thread TOCTOU double-spend race test, SQLite WAL persistence/tamper tests, saga/irreversible-gate tests, Sybil lease tests, symbolic unbounded counterexample tests, a real subprocess stdio IPC test, cumulative/rate budget tests with a 12-thread burst, policy-lineage non-relaxation tests, reference subprocess MCP proxy tests, Ed25519 certificate tests, CLI wrapper tests, durable irreversible-stock tests, sealed usage-chain and fail-closed restart tests, global lease-floor tests, and cross-language parity checks.
 - **Benchmark:** `8/8 PASS`.
 - **Rust verifier:** `cargo test --offline` passes 27 library unit tests plus the parity integration tests, which check 41 committed Python-minted v0.2 vectors (9 valid, 32 adversarial) across `verify_capability_chain`, `verify_proof`, `verify_ledger`, and `verify_policy_lineage`, 17 committed Python-minted Ed25519 certificate vectors across `verify_certificate`, and 28 committed Python-minted stock-ledger vectors (16 v0.4 + 12 v0.5) across `verify_stock_ledger`.
 
@@ -152,7 +164,10 @@ Scenario 1 is intentionally included to show where static policy gateways alread
 - `verbound_kernel/test_v04.py` — 13-test v0.4 suite covering durable irreversible stock caps, signed human-authority replenishments (Python + Rust), global free-capacity lease floors, and cross-check regressions across sliding-window budgets, leases, Ed25519 certificates, and the stdio MCP proxy.
 - `verbound_kernel/test_v05.py` — 14-test v0.5 suite covering hash-chained/HMAC-sealed `irreversible_usage` tamper detection (middle/tail delete, truncation, reorder, edit, head tamper/delete), persisted sealed `stock_policy_state` fail-closed restart behavior, post-restart signed replenishments, MCP path regressions, expiry semantics, and all 28 committed stock parity vectors.
 - `tcb-rs/` — Rust Layer 1 verifier library and stdio JSON CLI (`verbound-tcb`): `std`-only for the v0.2 capability/proof/ledger/lineage checks, plus `ed25519-dalek` (`default-features = false`) for Ed25519 action certificates and signed irreversible-stock replenishments; `tcb-rs/tests/parity_vectors.json` (41 v0.2 vectors), `tcb-rs/tests/cert_parity_vectors.json` (17 Ed25519 certificate vectors), and `tcb-rs/tests/stock_parity_vectors.json` (28 stock-ledger vectors: 16 v0.4 + 12 v0.5) hold the 86 committed Python-minted parity vectors checked by `parity.rs`, `cert_parity.rs`, and `stock_parity.rs`.
-- `spec-lean/` — Machine-checked Lean 4 core specification (`VerboundSpec/Core.lean`) proving Layer 1 capability attenuation and I-4 policy-lineage non-relaxation (zero external Lean dependencies, zero `sorry`, zero custom axioms; omits `single_use` and privileged-argument refinement).
+- `spec-lean/` — Machine-checked Lean 4 core specification (`VerboundSpec/Core.lean`) and v0.6 executable Layer 1 decision core (`VerboundSpec/DecisionCore.lean`, `VerboundSpec/Main.lean` -> `verbound-decide-lean`) with zero external Lean dependencies, zero `sorry`, and zero custom axioms.
+- `docs/threat-model.md` — Public threat model, explicit verified-vs-trusted TCB boundary, adversary classes, prior art, and consolidated residual risks.
+- `examples/mcp_attack_traces.py` & `examples/bench_overhead.py` — Five deterministic stdio MCP attack traces and reproducible rough local overhead measurement harness.
+- `verbound_kernel/test_lean_differential.py` & `verbound_kernel/test_v06_examples.py` — 3-way differential parity suite (Lean == Rust == Python across 151 Layer 1 cases) and v0.6 example regression tests.
 - `requirements.txt` — Python dependency declaration (`cryptography`) for the Ed25519 certificate and signed irreversible-stock replenishment paths.
 - `docs/post-gateway-manifesto.md` — Architecture thesis and roadmap.
 
@@ -221,7 +236,7 @@ Note: the cumulative ceiling is evaluated over the same sliding `window_seconds`
 
 Even after hardening the Python reference and adding the stdio IPC boundary and the v0.2 capabilities, this repository is **not yet the production Rust kernel**. Remaining gaps are documented explicitly:
 
-1. **Specification proof vs. implementation proof:** `spec-lean/` provides a machine-checked Lean 4 specification proof of capability non-escalation and policy-lineage non-relaxation (zero `sorry`), and `tcb-rs/` is cross-checked against Python via 86 parity vectors (41 v0.2 + 17 Ed25519 + 28 stock-ledger). However, there is not yet a Verus/Aeneas formal proof of the Rust verifier binary itself.
+1. **Lean decision core vs. running implementation proof:** `spec-lean/` provides a machine-checked Lean 4 specification (`Core.lean`) and an executable Layer 1 decision core (`DecisionCore.lean` -> `verbound-decide-lean`, zero `sorry`, zero custom axioms), differentially tested against `tcb-rs` and Python across 151 Layer 1 cases (alongside 86 Rust/Python parity vectors). However, Lean checks the Lean decision core, not the running Rust (`tcb-rs`) or Python (`verbound_kernel`) binaries; formally verifying the actual Rust verifier remains future work. See [`docs/threat-model.md`](docs/threat-model.md) for the full TCB boundary and disclosed residual risks.
 2. **Local SQLite WAL & symmetric internal crypto:** `Ed25519ActionCertificate` provides asymmetric Ed25519 verification (`ed25519-dalek` `verify_strict` / Python `cryptography`) for portable action certificates, while `CausalLedger`, `ActionProof`, and `PolicyAnchorChain` internal seals still use symmetric HMAC-SHA256 (hand-rolled `std` SHA-256/HMAC in `tcb-rs/src/crypto.rs`) persisted in local SQLite WAL without an external transparency log or HSM/KMS key storage.
 3. **Distributed / cross-boundary lease coalitions:** `LeaseRegistry` blocks unauthenticated Sybil string spoofing via `PrincipalCredential` and (in v0.4) enforces an optional global free-capacity floor (`min_free_share`) across all registered principals in a single registry; distributed multi-node lease coordination and identity-federated coalition controls remain on the roadmap.
 4. **No production REST, SQL, or cloud adapters or latency benchmarks yet:** `boundary.py` demonstrates stdio JSON-RPC isolation and `verbound wrap` (`cli.py` + `mcp_proxy.py`) provides a prototype stdio MCP wrapper using the built-in demo policy and requiring `_verbound` metadata on `tools/call`, while production REST, SQL, and cloud IAM adapters, custom policy-file loading in `verbound wrap`, and Rust throughput/latency benchmarks remain on the roadmap.

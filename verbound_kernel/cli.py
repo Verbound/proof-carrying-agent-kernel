@@ -108,7 +108,7 @@ def _cmd_verify_cert(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="verbound",
-        description="Verbound Proof-Carrying Agent Kernel CLI (v0.3 prototype)",
+        description="Verbound Proof-Carrying Agent Kernel CLI (v0.6 prototype)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

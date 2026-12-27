@@ -718,12 +718,16 @@ class ProofVerifier:
                         f"capability {cur.token_id} max_amount ({cur.max_amount}) "
                         f"exceeds parent {parent.token_id} max_amount ({parent.max_amount})"
                     )
+            if cur.max_amount is not None and cur.max_amount < 0:
+                bad.append(f"capability {cur.token_id} max_amount cannot be negative")
             if parent.expires_at is not None:
                 if cur.expires_at is None or cur.expires_at > parent.expires_at:
                     bad.append(
                         f"capability {cur.token_id} expires_at ({cur.expires_at}) "
                         f"exceeds parent {parent.token_id} expires_at ({parent.expires_at})"
                     )
+            if parent.single_use and not cur.single_use:
+                bad.append(f"capability {cur.token_id} widens single_use parent {parent.token_id} to multi-use")
             cur = parent
         return bad
 

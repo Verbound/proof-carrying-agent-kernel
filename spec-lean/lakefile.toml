@@ -1,6 +1,10 @@
 name = "VerboundSpec"
-version = "0.3.0"
-defaultTargets = ["VerboundSpec"]
+version = "0.6.0"
+defaultTargets = ["VerboundSpec", "verbound-decide-lean"]
 
 [[lean_lib]]
 name = "VerboundSpec"
+
+[[lean_exe]]
+name = "verbound-decide-lean"
+root = "VerboundSpec.Main"
