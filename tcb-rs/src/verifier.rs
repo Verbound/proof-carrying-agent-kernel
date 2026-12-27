@@ -16,7 +16,8 @@ use crate::decision_core::{
     PolicyAnchorInput, PolicyViewInput, ProofReason, RefinementError,
 };
 use crate::json::{
-    cmp_code_points, display_from_u16_le_bytes, str_from_u16, u16_from_str, u16_to_le_bytes,
+    cmp_code_points, display_from_u16_le_bytes, has_unpaired_surrogate, str_from_u16, u16_from_str,
+    u16_to_le_bytes,
     JsonValue, Num,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -1706,7 +1707,13 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                             vd.push("stock_policy scope mismatch");
                             pol_ok = false;
                         }
-                        str_from_u16(s)
+                        if has_unpaired_surrogate(s) {
+                            vd.push("stock_policy scope contains an unpaired surrogate");
+                            pol_ok = false;
+                            String::new()
+                        } else {
+                            str_from_u16(s)
+                        }
                     }
                     _ => {
                         vd.push("stock_policy scope must be a non-empty string");
@@ -1882,7 +1889,12 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                         if !scope_u16.is_empty() && s != scope_u16.as_slice() {
                             vd.push("usage_head scope mismatch");
                         }
-                        Some(str_from_u16(s))
+                        if has_unpaired_surrogate(s) {
+                            vd.push("usage_head scope contains an unpaired surrogate");
+                            None
+                        } else {
+                            Some(str_from_u16(s))
+                        }
                     }
                     _ => {
                         vd.push("usage_head scope must be a non-empty string");
@@ -1941,7 +1953,12 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                     if !scope_u16.is_empty() && s != scope_u16.as_slice() {
                         vd.push(format!("usage {}: scope mismatch", idx));
                     }
-                    Some(str_from_u16(s))
+                    if has_unpaired_surrogate(s) {
+                        vd.push(format!("usage {}: scope contains an unpaired surrogate", idx));
+                        None
+                    } else {
+                        Some(str_from_u16(s))
+                    }
                 }
                 _ => {
                     vd.push(format!("usage {}: scope must be a non-empty string", idx));

@@ -750,4 +750,195 @@ mod tests {
         ));
         assert!(!crate::verifier::verify_stock_ledger(&wrong_req).ok());
     }
+
+    #[test]
+    fn usage_head_seal_rejects_unpaired_surrogate_scopes_a1_through_a5() {
+        let seal_key_hex = "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a";
+        let seal_key = crate::crypto::hex_decode(seal_key_hex).unwrap();
+        let genesis = "0000000000000000000000000000000000000000000000000000000000000000";
+        let head_mac = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:tenant\u{fffd}:0:{}", genesis).as_bytes(),
+        );
+
+        let build = |req_scope_json: &str, head_scope_json: &str| {
+            p(&format!(
+                r#"{{"op":"verify_stock_ledger","scope":"{}","initial_max_calls":3,"initial_max_amount":"500.00","usage_records":[],"usage_head":{{"scope":"{}","usage_count":0,"head_hash":"{}","seal_mac":"{}"}},"usage_seal_key_hex":"{}","require_usage_chain":true,"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"10.00"}}"#,
+                req_scope_json, head_scope_json, genesis, head_mac, seal_key_hex
+            ))
+        };
+
+        // A1 baseline: head sealed and stored for replacement scope, request same -> accepted
+        let a1 = crate::verifier::verify_stock_ledger(&build(r"tenant\ufffd", r"tenant\ufffd"));
+        assert!(a1.ok(), "A1 baseline must remain accepted: {:?}", a1.errors);
+
+        // A2: stored head scope and request scope changed to U+D800, seal unchanged -> rejected
+        let a2 = crate::verifier::verify_stock_ledger(&build(r"tenant\ud800", r"tenant\ud800"));
+        assert!(!a2.ok(), "A2 U+D800 must be rejected");
+        assert_eq!(a2.errors, vec!["usage_head scope contains an unpaired surrogate"]);
+
+        // A3: stored head scope and request scope changed to U+D801, seal unchanged -> rejected
+        let a3 = crate::verifier::verify_stock_ledger(&build(r"tenant\ud801", r"tenant\ud801"));
+        assert!(!a3.ok(), "A3 U+D801 must be rejected");
+        assert_eq!(a3.errors, vec!["usage_head scope contains an unpaired surrogate"]);
+
+        // Lone low surrogate U+DC00 -> also rejected
+        let low = crate::verifier::verify_stock_ledger(&build(r"tenant\udc00", r"tenant\udc00"));
+        assert!(!low.ok(), "lone low surrogate must be rejected");
+        assert_eq!(low.errors, vec!["usage_head scope contains an unpaired surrogate"]);
+
+        // A4 control: unrelated "other" -> rejected for seal mismatch
+        let a4 = crate::verifier::verify_stock_ledger(&build("other", "other"));
+        assert!(!a4.ok(), "A4 must remain rejected");
+        assert_eq!(
+            a4.errors,
+            vec!["usage_head seal_mac mismatch (tampered usage head or wrong seal key)"]
+        );
+
+        // A5 control: head stored as U+D800, request stays replacement scope -> rejected for scope mismatch
+        let a5 = crate::verifier::verify_stock_ledger(&build(r"tenant\ufffd", r"tenant\ud800"));
+        assert!(!a5.ok(), "A5 must remain rejected");
+        assert!(
+            a5.errors.iter().any(|e| e == "usage_head scope mismatch"),
+            "A5 must include scope mismatch: {:?}",
+            a5.errors
+        );
+
+        // Valid astral Unicode (surrogate pair U+1F600) remains accepted with unchanged seal message
+        let pair_mac = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:tenant\u{1f600}:0:{}", genesis).as_bytes(),
+        );
+        let pair_req = p(&format!(
+            r#"{{"op":"verify_stock_ledger","scope":"tenant\ud83d\ude00","initial_max_calls":3,"initial_max_amount":"500.00","usage_records":[],"usage_head":{{"scope":"tenant\ud83d\ude00","usage_count":0,"head_hash":"{}","seal_mac":"{}"}},"usage_seal_key_hex":"{}","require_usage_chain":true,"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"10.00"}}"#,
+            genesis, pair_mac, seal_key_hex
+        ));
+        let pair_res = crate::verifier::verify_stock_ledger(&pair_req);
+        assert!(pair_res.ok(), "valid surrogate pair must remain accepted: {:?}", pair_res.errors);
+    }
+
+    #[test]
+    fn usage_row_and_stock_policy_seals_reject_unpaired_surrogate_scopes() {
+        let seal_key_hex = "4a3fb71822d6fee45293b36b6411da2d7ec7b5cdd85833f257db0d3b4f1a6b3a";
+        let seal_key = crate::crypto::hex_decode(seal_key_hex).unwrap();
+        let genesis = "0000000000000000000000000000000000000000000000000000000000000000";
+
+        // Build valid sealed non-empty row + head for replacement scope "global\ufffd"
+        let row_core_fffd = r#"{"action":"wire_settlement","amount":"100.00","calls":1,"prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","principal_id":"agent-1","root_token_id":"tok-root","scope":"global\ufffd","seq":0,"ts":1700000000.0,"tx_id":"tx-0"}"#;
+        let rhash_fffd = crate::crypto::sha256_hex(
+            format!("verbound:usage-record:v1:{}", row_core_fffd).as_bytes(),
+        );
+        let rmac_fffd = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-row:v1:global\u{fffd}:0:{}", rhash_fffd).as_bytes(),
+        );
+        let hmac_fffd = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:global\u{fffd}:1:{}", rhash_fffd).as_bytes(),
+        );
+
+        let build_row_req = |req_sc: &str, head_sc: &str, row_sc: &str, rhash: &str, rmac: &str, head_mac: &str| {
+            p(&format!(
+                r#"{{"op":"verify_stock_ledger","scope":"{}","initial_max_calls":5,"initial_max_amount":"500.00","usage_records":[{{"action":"wire_settlement","amount":"100.00","calls":1,"prev_hash":"{}","principal_id":"agent-1","record_hash":"{}","root_token_id":"tok-root","scope":"{}","seal_mac":"{}","seq":0,"ts":1700000000.0,"tx_id":"tx-0"}}],"usage_head":{{"scope":"{}","usage_count":1,"head_hash":"{}","seal_mac":"{}"}},"usage_seal_key_hex":"{}","require_usage_chain":true,"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"10.00"}}"#,
+                req_sc, genesis, rhash, row_sc, rmac, head_sc, rhash, head_mac, seal_key_hex
+            ))
+        };
+
+        // E1 baseline: replacement scope accepted
+        let e1 = crate::verifier::verify_stock_ledger(&build_row_req(
+            r"global\ufffd", r"global\ufffd", r"global\ufffd", &rhash_fffd, &rmac_fffd, &hmac_fffd,
+        ));
+        assert!(e1.ok(), "E1 must remain accepted: {:?}", e1.errors);
+
+        // E2 control: request/head/row scopes changed to U+D800, seals kept -> rejected
+        let e2 = crate::verifier::verify_stock_ledger(&build_row_req(
+            r"global\ud800", r"global\ud800", r"global\ud800", &rhash_fffd, &rmac_fffd, &hmac_fffd,
+        ));
+        assert!(!e2.ok());
+        assert!(e2.errors.iter().any(|e| e == "usage 0: scope contains an unpaired surrogate"));
+        assert!(e2.errors.iter().any(|e| e == "usage 0: record_hash mismatch (tampered usage row)"));
+
+        // E3 control: request/head U+D800, row stays replacement scope -> rejected with usage scope mismatch
+        let e3 = crate::verifier::verify_stock_ledger(&build_row_req(
+            r"global\ud800", r"global\ud800", r"global\ufffd", &rhash_fffd, &rmac_fffd, &hmac_fffd,
+        ));
+        assert!(!e3.ok());
+        assert!(e3.errors.iter().any(|e| e == "usage 0: scope mismatch"));
+
+        // Direct usage_row_seal surrogate check: even with recomputed record_hash for U+D800 and copied lossy seal_mac
+        let row_core_d800 = row_core_fffd.replace(r"�", r"�");
+        let rhash_d800 = crate::crypto::sha256_hex(
+            format!("verbound:usage-record:v1:{}", row_core_d800).as_bytes(),
+        );
+        let rmac_d800_lossy = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-row:v1:global\u{fffd}:0:{}", rhash_d800).as_bytes(),
+        );
+        let hmac_d800_lossy = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:global\u{fffd}:1:{}", rhash_d800).as_bytes(),
+        );
+        let row_direct = crate::verifier::verify_stock_ledger(&build_row_req(
+            r"global\ud800", r"global\ud800", r"global\ud800", &rhash_d800, &rmac_d800_lossy, &hmac_d800_lossy,
+        ));
+        assert!(!row_direct.ok());
+        assert!(row_direct.errors.iter().any(|e| e == "usage 0: scope contains an unpaired surrogate"));
+        assert!(row_direct.errors.iter().any(|e| e == "usage_head scope contains an unpaired surrogate"));
+
+        // Stock policy controls (G1, G2, G3) + direct stock_policy_seal surrogate check
+        let pol_core_fffd = r#"{"max_irreversible_amount":"500.00","max_irreversible_calls":5,"scope":"global\ufffd","trusted_authorities":{}}"#;
+        let phash_fffd = crate::crypto::sha256_hex(
+            format!("verbound:stock-policy:v1:{}", pol_core_fffd).as_bytes(),
+        );
+        let pmac_fffd = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:stock-policy:v1:global\u{fffd}:{}", phash_fffd).as_bytes(),
+        );
+        let head0_mac_fffd = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:usage-head:v1:global\u{fffd}:0:{}", genesis).as_bytes(),
+        );
+        let build_pol_req = |req_sc: &str, head_sc: &str, pol_sc: &str, phash: &str, pmac: &str| {
+            p(&format!(
+                r#"{{"op":"verify_stock_ledger","scope":"{}","initial_max_calls":5,"initial_max_amount":"500.00","usage_records":[],"usage_head":{{"scope":"{}","usage_count":0,"head_hash":"{}","seal_mac":"{}"}},"usage_seal_key_hex":"{}","require_usage_chain":true,"stock_policy":{{"scope":"{}","max_irreversible_calls":5,"max_irreversible_amount":"500.00","trusted_authorities":{{}},"record_hash":"{}","seal_mac":"{}"}},"replenishments":[],"trusted_authorities":{{}},"proposed_calls":1,"proposed_amount":"10.00"}}"#,
+                req_sc, head_sc, genesis, head0_mac_fffd, seal_key_hex, pol_sc, phash, pmac
+            ))
+        };
+
+        // G1 baseline: empty head and stock policy for replacement scope -> accepted
+        let g1 = crate::verifier::verify_stock_ledger(&build_pol_req(
+            r"global\ufffd", r"global\ufffd", r"global\ufffd", &phash_fffd, &pmac_fffd,
+        ));
+        assert!(g1.ok(), "G1 must remain accepted: {:?}", g1.errors);
+
+        // G2 control: scopes changed to U+D800, seals kept -> rejected
+        let g2 = crate::verifier::verify_stock_ledger(&build_pol_req(
+            r"global\ud800", r"global\ud800", r"global\ud800", &phash_fffd, &pmac_fffd,
+        ));
+        assert!(!g2.ok());
+        assert!(g2.errors.iter().any(|e| e == "stock_policy scope contains an unpaired surrogate"));
+        assert!(g2.errors.iter().any(|e| e == "usage_head scope contains an unpaired surrogate"));
+
+        // G3 control: head and request U+D800, stock policy stays replacement scope -> rejected with scope mismatch
+        let g3 = crate::verifier::verify_stock_ledger(&build_pol_req(
+            r"global\ud800", r"global\ud800", r"global\ufffd", &phash_fffd, &pmac_fffd,
+        ));
+        assert!(!g3.ok());
+        assert!(g3.errors.iter().any(|e| e == "stock_policy scope mismatch"));
+
+        // Direct stock_policy_seal surrogate check: recomputed record_hash for U+D800, copied lossy seal_mac
+        let pol_core_d800 = pol_core_fffd.replace(r"�", r"�");
+        let phash_d800 = crate::crypto::sha256_hex(
+            format!("verbound:stock-policy:v1:{}", pol_core_d800).as_bytes(),
+        );
+        let pmac_d800_lossy = crate::crypto::hmac_sha256_hex(
+            &seal_key,
+            format!("verbound:stock-policy:v1:global\u{fffd}:{}", phash_d800).as_bytes(),
+        );
+        let pol_direct = crate::verifier::verify_stock_ledger(&build_pol_req(
+            r"global\ud800", r"global\ud800", r"global\ud800", &phash_d800, &pmac_d800_lossy,
+        ));
+        assert!(!pol_direct.ok());
+        assert!(pol_direct.errors.iter().any(|e| e == "stock_policy scope contains an unpaired surrogate"));
+    }
 }

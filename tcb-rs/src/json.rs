@@ -65,6 +65,11 @@ pub fn str_from_u16(v: &[u16]) -> String {
     String::from_utf16_lossy(v)
 }
 
+/// Returns true if `v` contains an unpaired UTF-16 surrogate code unit.
+pub fn has_unpaired_surrogate(v: &[u16]) -> bool {
+    std::char::decode_utf16(v.iter().copied()).any(|r| r.is_err())
+}
+
 /// Lossless UTF-16LE byte encoding of JSON string code units for exact
 /// byte-slice identity comparisons (preserves unpaired surrogates).
 pub fn u16_to_le_bytes(v: &[u16]) -> Vec<u8> {
