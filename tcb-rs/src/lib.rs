@@ -461,4 +461,67 @@ mod tests {
         assert!(!n("-0").is_negative());
         let _: BTreeSet<String> = BTreeSet::new();
     }
+
+    // ---------------- Ed25519 certificates ----------------
+
+    #[test]
+    fn ed25519_certificate_rejects_malformed_and_non_canonical_signatures() {
+        let cert = p(r#"{
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "capability_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "capability_id": "cap-1",
+            "cert_id": "cert-1",
+            "cert_version": "1",
+            "expires_at": 2000,
+            "history_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+            "issued_at": 1000,
+            "issuer_id": "org-alpha",
+            "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "policy_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "proof_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "signature_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "state_root": "0000000000000000000000000000000000000000000000000000000000000000"
+        }"#);
+        let ctx = CertificateContext {
+            expected_pubkey_hex: None,
+            trusted_issuers: std::collections::BTreeMap::new(),
+            now: Some(1500),
+            authority_key: None,
+        };
+        let v = verify_ed25519_certificate(&cert, None, None, &ctx);
+        assert!(!v.ok(), "all-0xff non-canonical signature must be rejected");
+        assert!(v.errors.iter().any(|e| e.contains("strict check")), "{:?}", v.errors);
+    }
+
+    #[test]
+    fn ed25519_certificate_rejects_expired_and_bad_version() {
+        let cert = p(r#"{
+            "action": "transfer",
+            "agent_id": "agent-1",
+            "capability_digest": "aa",
+            "capability_id": "cap-1",
+            "cert_id": "cert-1",
+            "cert_version": "99",
+            "expires_at": 1000,
+            "history_hash": "bb",
+            "issued_at": 2000,
+            "issuer_id": "org-alpha",
+            "issuer_pubkey_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+            "policy_digest": "cc",
+            "proof_digest": "dd",
+            "signature_hex": "00",
+            "state_root": "ee"
+        }"#);
+        let ctx = CertificateContext {
+            expected_pubkey_hex: None,
+            trusted_issuers: std::collections::BTreeMap::new(),
+            now: Some(1500),
+            authority_key: None,
+        };
+        let v = verify_ed25519_certificate(&cert, None, None, &ctx);
+        assert!(!v.ok());
+        assert!(v.errors.iter().any(|e| e.contains("unsupported cert_version")));
+        assert!(v.errors.iter().any(|e| e.contains("expires_at precedes issued_at")));
+    }
 }

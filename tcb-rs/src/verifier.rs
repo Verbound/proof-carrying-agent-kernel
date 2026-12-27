@@ -784,3 +784,295 @@ pub fn find_cap<'a>(caps: &'a [JsonValue], id: &str) -> Option<&'a Obj> {
     caps.iter().filter_map(|c| c.as_object()).find(|o| cap_id(o).as_deref() == Some(id))
 }
 
+
+// ---------------------------------------------------------------------------
+// Portable Ed25519 action certificates (audited ed25519-dalek verify_strict)
+// ---------------------------------------------------------------------------
+
+pub const CERT_DOMAIN_PREFIX: &[u8] = b"verbound:action-cert:v1:";
+
+
+#[derive(Debug, Clone, Default)]
+pub struct CertificateContext {
+    pub expected_pubkey_hex: Option<String>,
+    pub trusted_issuers: BTreeMap<String, String>,
+    pub now: Option<i64>,
+    pub authority_key: Option<Vec<u8>>,
+}
+
+fn int_field(o: &Obj, k: &str) -> Result<i64, String> {
+    match get(o, k) {
+        Some(JsonValue::Int(n)) => n.parse::<i64>().map_err(|_| format!("{} is not a valid i64", k)),
+        Some(_) => Err(format!("{} must be an integer", k)),
+        None => Err(format!("certificate missing field {}", k)),
+    }
+}
+
+fn verify_policy_lineage_inner(
+    anchors: &[JsonValue],
+    authority_key: Option<&[u8]>,
+    require_hmac: bool,
+) -> (Verdict, Option<String>, Option<String>) {
+    let mut vd = Verdict::default();
+    if anchors.is_empty() {
+        vd.push("policy anchor chain is empty");
+        return (vd, None, None);
+    }
+    if require_hmac && authority_key.is_none() {
+        vd.push("authority key not provided; anchor HMAC signatures cannot be checked");
+    }
+    let mut prev = GENESIS_HASH.to_string();
+    let mut root_pol: Option<PolicyView> = None;
+    let mut prev_pol: Option<PolicyView> = None;
+    let mut root_digest: Option<String> = None;
+    let mut head_digest: Option<String> = None;
+    for (i, a) in anchors.iter().enumerate() {
+        let o = match a.as_object() {
+            Some(o) => o,
+            None => {
+                vd.push(format!("anchor {}: not an object", i));
+                continue;
+            }
+        };
+        let seq = seq_string(o);
+        match &seq {
+            Some(s) if *s == i.to_string() => {}
+            Some(s) => vd.push(format!("anchor {}: sequence gap (got {})", i, s)),
+            None => vd.push(format!("anchor {}: missing or non-integer seq", i)),
+        }
+        if get_str(o, "prev_hash").as_deref() != Some(prev.as_str()) {
+            vd.push(format!("anchor {}: prev_hash mismatch", i));
+        }
+        let pol = match get(o, "policy").map(parse_policy) {
+            Some(Ok(p)) => Some(p),
+            Some(Err(e)) => {
+                vd.push(format!("anchor {}: {}", i, e));
+                None
+            }
+            None => {
+                vd.push(format!("anchor {}: missing policy", i));
+                None
+            }
+        };
+        if let Some(p) = &pol {
+            let d = p.digest();
+            if get_str(o, "policy_digest").as_deref() != Some(d.as_str()) {
+                vd.push(format!("anchor {}: policy_digest mismatch", i));
+            }
+            if root_digest.is_none() {
+                root_digest = Some(d.clone());
+            }
+            head_digest = Some(d);
+        }
+        let stored = get_str(o, "anchor_hash").unwrap_or_default();
+        if !mac_eq(&anchor_hash(o), &stored) {
+            vd.push(format!("anchor {}: anchor_hash mismatch (tampered)", i));
+        }
+        if let Some(key) = authority_key {
+            let s = seq.clone().unwrap_or_default();
+            let expected = anchor_signature(key, &s, &stored);
+            if !mac_eq(&get_str(o, "signature").unwrap_or_default(), &expected) {
+                vd.push(format!("anchor {}: HMAC signature invalid (tampered or foreign)", i));
+            }
+        }
+        if let Some(p) = pol {
+            match &root_pol {
+                None => root_pol = Some(p.clone()),
+                Some(root) => {
+                    if let Err(r) = refinement_check(root, &p) {
+                        vd.push(format!("anchor {}: relaxes root policy ({})", i, r));
+                    }
+                    if let Some(pp) = &prev_pol {
+                        if let Err(r) = refinement_check(pp, &p) {
+                            vd.push(format!("anchor {}: relaxes previous policy ({})", i, r));
+                        }
+                    }
+                }
+            }
+            prev_pol = Some(p);
+        }
+        prev = stored;
+    }
+    (vd, root_digest, head_digest)
+}
+
+/// Verify a portable Ed25519 action certificate using audited `ed25519_dalek::VerifyingKey::verify_strict`.
+///
+/// Fails closed on:
+/// - missing/malformed fields or unsupported `cert_version`
+/// - invalid or non-canonical Ed25519 public key or signature (`verify_strict`)
+/// - payload tampering
+/// - untrusted issuer or public key mismatch against `expected_pubkey_hex` / `trusted_issuers`
+/// - expired or not-yet-valid timestamps when `ctx.now` is provided
+/// - mismatch against an optionally supplied `ActionProof` JSON object
+/// - policy lineage tampering or relaxation when `policy_anchors` are supplied
+pub fn verify_ed25519_certificate(
+    cert: &JsonValue,
+    proof: Option<&JsonValue>,
+    policy_anchors: Option<&[JsonValue]>,
+    ctx: &CertificateContext,
+) -> Verdict {
+    let mut vd = Verdict::default();
+    let o = match cert.as_object() {
+        Some(o) => o,
+        None => {
+            vd.push("certificate must be a JSON object");
+            return vd;
+        }
+    };
+    let required_str = [
+        "cert_version",
+        "cert_id",
+        "issuer_id",
+        "issuer_pubkey_hex",
+        "action",
+        "agent_id",
+        "capability_id",
+        "capability_digest",
+        "proof_digest",
+        "policy_digest",
+        "state_root",
+        "history_hash",
+        "signature_hex",
+    ];
+    for req in required_str {
+        match get_str(o, req) {
+            Some(s) if !s.is_empty() => {}
+            _ => vd.push(format!("certificate missing or empty string field {}", req)),
+        }
+    }
+    if let Some(ver) = get_str(o, "cert_version") {
+        if ver != "1" {
+            vd.push(format!("unsupported cert_version {:?} (expected \"1\")", ver));
+        }
+    }
+
+    let issued_at = match int_field(o, "issued_at") {
+        Ok(v) => Some(v),
+        Err(e) => {
+            vd.push(e);
+            None
+        }
+    };
+    let expires_at = match int_field(o, "expires_at") {
+        Ok(v) => Some(v),
+        Err(e) => {
+            vd.push(e);
+            None
+        }
+    };
+    if let (Some(iat), Some(exp)) = (issued_at, expires_at) {
+        if exp < iat {
+            vd.push("certificate expires_at precedes issued_at");
+        }
+        if let Some(now) = ctx.now {
+            if now < iat {
+                vd.push("certificate is not yet valid (now < issued_at)");
+            }
+            if now > exp {
+                vd.push("certificate has expired (now > expires_at)");
+            }
+        }
+    }
+
+    let issuer_id = get_str(o, "issuer_id").unwrap_or_default();
+    let pubkey_hex = get_str(o, "issuer_pubkey_hex").unwrap_or_default().to_ascii_lowercase();
+
+    if let Some(expected_pk) = &ctx.expected_pubkey_hex {
+        if !mac_eq(&pubkey_hex, &expected_pk.to_ascii_lowercase()) {
+            vd.push("certificate issuer_pubkey_hex does not match expected public key");
+        }
+    }
+    if !ctx.trusted_issuers.is_empty() {
+        match ctx.trusted_issuers.get(&issuer_id) {
+            None => vd.push(format!("certificate issuer {:?} is not in trusted_issuers", issuer_id)),
+            Some(trusted_pk) => {
+                if !mac_eq(&pubkey_hex, &trusted_pk.to_ascii_lowercase()) {
+                    vd.push(format!(
+                        "certificate issuer_pubkey_hex does not match trusted key for issuer {:?}",
+                        issuer_id
+                    ));
+                }
+            }
+        }
+    }
+
+    let pk_bytes = match crate::crypto::hex_decode(&pubkey_hex) {
+        Some(b) if b.len() == 32 => Some(b),
+        _ => {
+            vd.push("issuer_pubkey_hex must be 32 bytes (64 hex chars)");
+            None
+        }
+    };
+    let sig_hex = get_str(o, "signature_hex").unwrap_or_default();
+    let sig_bytes = match crate::crypto::hex_decode(&sig_hex) {
+        Some(b) if b.len() == 64 => Some(b),
+        _ => {
+            vd.push("signature_hex must be 64 bytes (128 hex chars)");
+            None
+        }
+    };
+
+    if let (Some(pk_b), Some(sig_b)) = (pk_bytes, sig_bytes) {
+        let mut pk_arr = [0u8; 32];
+        pk_arr.copy_from_slice(&pk_b);
+        let mut sig_arr = [0u8; 64];
+        sig_arr.copy_from_slice(&sig_b);
+        match ed25519_dalek::VerifyingKey::from_bytes(&pk_arr) {
+            Err(_) => vd.push("issuer_pubkey_hex is not a valid Ed25519 public key"),
+            Ok(vk) => {
+                let sig = ed25519_dalek::Signature::from_bytes(&sig_arr);
+                let payload = canonical_of(&without(o, &["signature_hex"]));
+                let mut msg = Vec::with_capacity(CERT_DOMAIN_PREFIX.len() + payload.len());
+                msg.extend_from_slice(CERT_DOMAIN_PREFIX);
+                msg.extend_from_slice(payload.as_bytes());
+                if vk.verify_strict(&msg, &sig).is_err() {
+                    vd.push("Ed25519 signature verification failed (strict check)");
+                }
+            }
+        }
+    }
+
+    if let Some(p_val) = proof {
+        match p_val.as_object() {
+            None => vd.push("supplied proof must be a JSON object"),
+            Some(po) => {
+                let recomputed_digest = proof_digest(po);
+                let cert_pd = get_str(o, "proof_digest").unwrap_or_default();
+                if !mac_eq(&recomputed_digest, &cert_pd) {
+                    vd.push("certificate proof_digest does not match supplied ActionProof");
+                }
+                for field in [
+                    "action",
+                    "agent_id",
+                    "capability_id",
+                    "capability_digest",
+                    "policy_digest",
+                    "state_root",
+                    "history_hash",
+                ] {
+                    if get_str(o, field) != get_str(po, field) {
+                        vd.push(format!("certificate field {} does not match supplied ActionProof", field));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(anchors) = policy_anchors {
+        let (lin_vd, root_d, head_d) =
+            verify_policy_lineage_inner(anchors, ctx.authority_key.as_deref(), false);
+        vd.errors.extend(lin_vd.errors);
+        if let Some(cert_root) = get_str(o, "policy_root_digest").filter(|s| !s.is_empty()) {
+            if root_d.as_deref() != Some(cert_root.as_str()) {
+                vd.push("certificate policy_root_digest does not match PolicyAnchorChain root");
+            }
+        }
+        let cert_pol = get_str(o, "policy_digest").unwrap_or_default();
+        if head_d.as_deref() != Some(cert_pol.as_str()) {
+            vd.push("certificate policy_digest does not match PolicyAnchorChain head");
+        }
+    }
+
+    vd
+}

@@ -1,13 +1,14 @@
 [package]
 name = "verbound-tcb"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 authors = ["Alexander Scott Lee"]
 repository = "https://github.com/verbound/proof-carrying-agent-kernel"
-description = "Verbound Proof-Carrying Agent Kernel: zero-dependency Rust Layer 1 verifier prototype (stdio JSON CLI)"
+description = "Verbound Proof-Carrying Agent Kernel: Rust Layer 1 verifier prototype with audited Ed25519 certificate verification (stdio JSON CLI)"
 license = "MIT"
 
 [dependencies]
+ed25519-dalek = { version = "2.1", default-features = false }
 
 [[bin]]
 name = "verbound-tcb"

@@ -13,13 +13,13 @@
 //! (or an array of responses). Exit code 0 if every request verified, 1 otherwise,
 //! 2 on malformed input.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use verbound_tcb::crypto::hex_decode;
 use verbound_tcb::json::{json_quote, parse, JsonValue};
 use verbound_tcb::verifier::{
-    verify_action_proof, verify_capability_chain, verify_ledger_chain, verify_policy_lineage,
-    CapabilityContext, ProofContext, Verdict,
+    verify_action_proof, verify_capability_chain, verify_ed25519_certificate, verify_ledger_chain,
+    verify_policy_lineage, CapabilityContext, CertificateContext, ProofContext, Verdict,
 };
 
 fn key_from(req: &JsonValue, base: &str) -> Result<Option<Vec<u8>>, String> {
@@ -111,6 +111,35 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
                 caps: cap_ctx(req)?,
             };
             Ok(verify_action_proof(proof, &caps, &ctx))
+        }
+        "verify_certificate" => {
+            let cert = req.get("certificate").ok_or("missing field \"certificate\"")?;
+            let proof = req.get("proof");
+            let anchors = match req.get("policy_anchors") {
+                Some(JsonValue::Array(a)) => Some(a.clone()),
+                Some(_) => return Err("field \"policy_anchors\" must be an array".into()),
+                None => None,
+            };
+            let mut trusted_issuers = BTreeMap::new();
+            if let Some(JsonValue::Object(map)) = req.get("trusted_issuers") {
+                for (k, v) in map {
+                    let ks = String::from_utf16_lossy(k);
+                    if let Some(vs) = v.as_str() {
+                        trusted_issuers.insert(ks, vs);
+                    }
+                }
+            }
+            let now = match req.get("now") {
+                Some(JsonValue::Int(n)) => n.parse::<i64>().ok(),
+                _ => None,
+            };
+            let ctx = CertificateContext {
+                expected_pubkey_hex: opt_str(req, "expected_pubkey_hex"),
+                trusted_issuers,
+                now,
+                authority_key: key_from(req, "authority_key")?,
+            };
+            Ok(verify_ed25519_certificate(cert, proof, anchors.as_deref(), &ctx))
         }
         other => Err(format!("unknown op {:?}", other)),
     }

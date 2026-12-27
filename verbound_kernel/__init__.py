@@ -106,3 +106,10 @@ __all__ = [
     "MCPUpstreamClient",
     "MockMCPToolServer",
 ]
+
+from .certificates import (
+    Ed25519ActionCertificate,
+    Ed25519CertificateIssuer,
+    verify_certificate_with_rust,
+    verify_ed25519_certificate,
+)
