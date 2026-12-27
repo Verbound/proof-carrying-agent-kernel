@@ -1,4 +1,4 @@
-//! Verbound `verbound-tcb`: Rust Layer 1 verifier prototype (`std`-only v0.2 core + `ed25519-dalek` certificates).
+//! Verbound `verbound-tcb`: Rust Layer 1 verifier prototype (`std`-only v0.2 core + `ed25519-dalek` certificates; in v0.7 the crate uses `vstd` for the `decision_core.rs` module, in addition to `ed25519-dalek`).
 //!
 //! Modules:
 //! * [\`crypto\`]: SHA-256, HMAC-SHA256, constant-time comparison.

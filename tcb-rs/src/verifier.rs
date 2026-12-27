@@ -331,8 +331,9 @@ fn format_cap_reason(
 }
 
 /// Verify a set of capability tokens and the ancestry of `leaf` (or of every
-/// token if `leaf` is None). Delegates the Layer 1 accept/reject decision solely
-/// to `decision_core::decide_capability_chain`.
+/// token if `leaf` is None). Delegates the Layer 1 acceptance decision solely
+/// to `decision_core::decide_capability_chain`. Adapter-side JSON and parse
+/// errors fail closed before or alongside the core check.
 pub fn verify_capability_chain(
     caps: &[JsonValue],
     leaf: Option<&str>,
@@ -383,7 +384,8 @@ pub struct ProofContext {
 }
 
 /// Verify an `ActionProof` and its capability chain. Delegates the Layer 1
-/// accept/reject decision solely to `decision_core::decide_action_proof`.
+/// acceptance decision solely to `decision_core::decide_action_proof`.
+/// Adapter-side JSON and parse errors fail closed before or alongside the core check.
 pub fn verify_action_proof(proof: &JsonValue, caps: &[JsonValue], ctx: &ProofContext) -> Verdict {
     let mut vd = Verdict::default();
     let o = match proof.as_object() {
@@ -794,8 +796,9 @@ pub fn anchor_signature(key: &[u8], seq: &str, hash: &str) -> String {
 }
 
 /// Verify a `PolicyAnchorChain`'s integrity and monotonic non-relaxation.
-/// Delegates the Layer 1 accept/reject decision solely to
-/// `decision_core::decide_policy_lineage`.
+/// Delegates the Layer 1 acceptance decision solely to
+/// `decision_core::decide_policy_lineage`. Adapter-side JSON and parse errors
+/// fail closed before or alongside the core check.
 pub fn verify_policy_lineage(anchors: &[JsonValue], authority_key: Option<&[u8]>) -> Verdict {
     verify_policy_lineage_inner(anchors, authority_key, true).0
 }

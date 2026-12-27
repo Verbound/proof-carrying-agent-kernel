@@ -1,15 +1,20 @@
 //! Verbound v0.7 — Verus-checked Rust Layer 1 decision core.
 //!
-//! This module is the sole Layer 1 decision authority called by `verifier.rs`
+//! This module is the sole Layer 1 acceptance authority, called by `verifier.rs`
 //! inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
 //! 2. `decide_action_proof`
 //! 3. `decide_policy_refinement`
 //! 4. `decide_policy_lineage`
 //!
+//! The `verifier.rs` adapter still performs fail-closed rejections on malformed
+//! JSON and parse errors.
+//!
 //! Scope and residual trusted base:
 //! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`) for
-//!   panic-freedom, termination, and functional soundness of the four decision
+//!   panic-freedom, termination, and one-directional acceptance soundness
+//!   (empty reasons or `None` implies the specification holds; completeness and
+//!   rejection-reason correspondence are not proved) of the four decision
 //!   functions above, with zero `admit`, `assume`, or `external_body`.
 //! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) is passed
 //!   in as boolean flags or precomputed digest bytes by `verifier.rs`. Proving
@@ -1419,7 +1424,7 @@ fn policy_interval_exec(p: &PolicyViewInput, action: &Vec<u8>) -> (res: (ExtDec,
 }
 
 /// Decision Function 3: Verify monotonic non-relaxation of `refined` with respect to `base`.
-/// Returns `None` iff `refined` is a sound refinement of `base`.
+/// Soundness postcondition: returning `None` implies `policy_refines_spec(*base, *refined)` (one-directional; completeness and error-reason correspondence are not proved).
 pub fn decide_policy_refinement(
     base: &PolicyViewInput,
     refined: &PolicyViewInput,
