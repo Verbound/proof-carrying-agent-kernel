@@ -12,9 +12,9 @@
 use crate::crypto::{ct_eq, hmac_sha256_hex, sha256_hex};
 use crate::decision_core::{
     decide_action_proof, decide_capability_chain, decide_ledger_chain, decide_policy_lineage,
-    ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec,
-    LedgerEntryInput, LedgerReason, LineageReason, PolicyAnchorInput, PolicyViewInput, ProofReason,
-    RefinementError,
+    prepare_ledger_flags, ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec,
+    FiniteDec, LedgerRawEntry, LedgerReason, LineageReason, PolicyAnchorInput, PolicyViewInput,
+    ProofReason, RefinementError,
 };
 use crate::json::{
     cmp_code_points, display_from_u16_le_bytes, has_unpaired_surrogate, str_from_u16, u16_from_str,
@@ -539,79 +539,67 @@ fn seq_string(o: &Obj) -> Option<String> {
 }
 
 pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) -> Verdict {
-    let mut parent = u16_from_str(GENESIS_HASH);
-    let mut inputs: Vec<LedgerEntryInput> = Vec::with_capacity(entries.len());
+    let genesis = u16_from_str(GENESIS_HASH);
+    let mut raw_entries: Vec<LedgerRawEntry> = Vec::with_capacity(entries.len());
     let mut seqs: Vec<Option<String>> = Vec::with_capacity(entries.len());
 
-    for (i, e) in entries.iter().enumerate() {
+    for e in entries {
         let o = match e.as_object() {
             Some(o) => o,
             None => {
                 seqs.push(None);
-                inputs.push(LedgerEntryInput {
+                raw_entries.push(LedgerRawEntry {
                     is_object: false,
-                    seq_is_integer: false,
-                    seq_matches_index: false,
-                    parent_hash_valid: false,
-                    missing_seq: false,
-                    missing_tx_id: false,
-                    missing_kind: false,
-                    missing_agent_id: false,
-                    missing_action: false,
-                    missing_proof_digest: false,
-                    missing_state_before: false,
-                    missing_state_after: false,
-                    missing_counterfactual: false,
-                    missing_detail: false,
-                    missing_parent_hash: false,
-                    content_hash_valid: false,
-                    signature_valid: false,
+                    seq_digits: None,
+                    parent_hash: None,
+                    entry_hash_units: None,
+                    stored_entry_hash_lossy: Vec::new(),
+                    stored_signature_lossy: Vec::new(),
+                    recomputed_hash: Vec::new(),
+                    expected_signature: None,
+                    present: [false; 11],
                 });
                 continue;
             }
         };
 
         let seq = seq_string(o);
-        let seq_is_integer = seq.is_some();
-        let seq_matches_index = seq.as_deref() == Some(i.to_string().as_str());
-        let parent_hash_valid = get_u16(o, "parent_hash") == Some(parent.as_slice());
-
         let recomputed = ledger_entry_hash(o);
         let stored = get_str(o, "entry_hash").unwrap_or_default();
-        let content_hash_valid = mac_eq(&recomputed, &stored);
-
-        let signature_valid = match (signing_key, &seq) {
-            (Some(key), Some(s)) => {
-                let expected = ledger_signature(key, s, &stored);
-                let sig = get_str(o, "signature").unwrap_or_default();
-                mac_eq(&sig, &expected)
-            }
-            _ => false,
+        let sig = get_str(o, "signature").unwrap_or_default();
+        let expected_signature = match (signing_key, &seq) {
+            (Some(key), Some(s)) => Some(ledger_signature(key, s, &stored).into_bytes()),
+            _ => None,
         };
+        let present = [
+            get(o, "seq").is_some(),
+            get(o, "tx_id").is_some(),
+            get(o, "kind").is_some(),
+            get(o, "agent_id").is_some(),
+            get(o, "action").is_some(),
+            get(o, "proof_digest").is_some(),
+            get(o, "state_before").is_some(),
+            get(o, "state_after").is_some(),
+            get(o, "counterfactual").is_some(),
+            get(o, "detail").is_some(),
+            get(o, "parent_hash").is_some(),
+        ];
 
-        parent = get_u16(o, "entry_hash").map(|s| s.to_vec()).unwrap_or_default();
-        seqs.push(seq);
-        inputs.push(LedgerEntryInput {
+        raw_entries.push(LedgerRawEntry {
             is_object: true,
-            seq_is_integer,
-            seq_matches_index,
-            parent_hash_valid,
-            missing_seq: get(o, "seq").is_none(),
-            missing_tx_id: get(o, "tx_id").is_none(),
-            missing_kind: get(o, "kind").is_none(),
-            missing_agent_id: get(o, "agent_id").is_none(),
-            missing_action: get(o, "action").is_none(),
-            missing_proof_digest: get(o, "proof_digest").is_none(),
-            missing_state_before: get(o, "state_before").is_none(),
-            missing_state_after: get(o, "state_after").is_none(),
-            missing_counterfactual: get(o, "counterfactual").is_none(),
-            missing_detail: get(o, "detail").is_none(),
-            missing_parent_hash: get(o, "parent_hash").is_none(),
-            content_hash_valid,
-            signature_valid,
+            seq_digits: seq.as_ref().map(|s| s.as_bytes().to_vec()),
+            parent_hash: get_u16(o, "parent_hash").map(|s| s.to_vec()),
+            entry_hash_units: get_u16(o, "entry_hash").map(|s| s.to_vec()),
+            stored_entry_hash_lossy: stored.into_bytes(),
+            stored_signature_lossy: sig.into_bytes(),
+            recomputed_hash: recomputed.into_bytes(),
+            expected_signature,
+            present,
         });
+        seqs.push(seq);
     }
 
+    let inputs = prepare_ledger_flags(&raw_entries, &genesis, signing_key.is_some());
     let reasons = decide_ledger_chain(&inputs, signing_key.is_some());
     let mut vd = Verdict::default();
     for r in reasons {

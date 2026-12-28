@@ -1,4 +1,4 @@
-//! Verbound v0.10.0 — Verus-checked Rust decision core.
+//! Verbound v0.11 (staged for review) — Verus-checked Rust decision core.
 //!
 //! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
@@ -6,31 +6,39 @@
 //! 3. `decide_policy_refinement`
 //! 4. `decide_policy_lineage`
 //! 5. `decide_ledger_chain`
+//! 6. `prepare_ledger_flags`
 //!
 //! For the four Layer 1 procedures above, this module is the sole Layer 1
 //! acceptance path while `verifier.rs` still performs fail-closed rejections on
 //! malformed inputs, missing fields, and parse errors. For ledger chains,
-//! `decide_ledger_chain` is the sole ledger acceptance path while the ledger
-//! adapter in `verifier.rs` still performs fail-closed rejections on non-object
-//! entries, missing fields, and parse errors (and computes hash, parent, and
-//! HMAC flags).
+//! `verify_ledger_chain` extracts typed fields from already-parsed JSON, calls
+//! `prepare_ledger_flags`, and then calls `decide_ledger_chain` as the sole
+//! ledger acceptance path while the ledger adapter in `verifier.rs` still
+//! performs fail-closed rejections on non-object entries, missing fields, and
+//! parse errors (and computes `ledger_entry_hash` and `ledger_signature`).
 //!
-//! Scope and residual trusted base:
+//! Scope, assumptions, and residual trusted base:
 //! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`) for
 //!   panic-freedom, termination, and one-directional acceptance soundness
-//!   (empty reasons or `None` implies the specification holds; completeness and
-//!   rejection-reason correspondence are not proved) of the five decision
-//!   functions above, with zero `admit`, `assume`, or `external_body`.
+//!   (empty reasons or `None` implies the specification holds; completeness,
+//!   functional correctness, and rejection-reason correspondence are not
+//!   proved) of the five decision functions and `prepare_ledger_flags` above,
+//!   with zero `admit`, `assume`, or `external_body`.
+//! * Assumptions left outside the check: the adapter's extraction of typed
+//!   fields from JSON is faithful; recomputed hash bytes are the SHA-256
+//!   ledger hash; expected signature bytes are the HMAC ledger signature; and
+//!   lossy `get_str` conversion is whatever that conversion produces.
 //! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) and
-//!   adapter-computed flags are passed in by `verifier.rs`. Proving that those
-//!   flags are `true` is not a proof of `verify_ledger_chain` in `verifier.rs`,
-//!   ledger hashing, HMAC, or `crypto.rs`.
+//!   adapter-computed inputs are passed in by `verifier.rs`. Checking
+//!   `prepare_ledger_flags` and `decide_ledger_chain` is not a proof of
+//!   `verify_ledger_chain` in `verifier.rs`, ledger hashing, HMAC, `json.rs`,
+//!   `crypto.rs`, or the compiled binary.
 //! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter (including the
-//!   ledger adapter) and remaining operations (`verify_ed25519_certificate`,
-//!   `verify_stock_replenishment`, `verify_stock_ledger`), `crypto.rs`,
-//!   `ed25519-dalek`, `main.rs`, `lib.rs`, Python kernel and `cryptography`,
-//!   `rustc`/LLVM/linker, Verus/Z3/`vstd`, key storage, SQLite, and the host OS
-//!   remain in the trusted base.
+//!   remaining ledger adapter) and remaining operations
+//!   (`verify_ed25519_certificate`, `verify_stock_replenishment`,
+//!   `verify_stock_ledger`), `crypto.rs`, `ed25519-dalek`, `main.rs`, `lib.rs`,
+//!   Python kernel and `cryptography`, `rustc`/LLVM/linker, Verus/Z3/`vstd`,
+//!   key storage, SQLite, and the host OS remain in the trusted base.
 
 use vstd::prelude::*;
 
@@ -1968,6 +1976,234 @@ pub fn decide_ledger_chain(
         i = i + 1;
     }
     reasons
+}
+
+
+// ===========================================================================
+// 7. Ledger-chain flag preparation (v0.11 staged for review)
+// ===========================================================================
+
+pub struct LedgerRawEntry {
+    pub is_object: bool,
+    pub seq_digits: Option<Vec<u8>>,
+    pub parent_hash: Option<Vec<u16>>,
+    pub entry_hash_units: Option<Vec<u16>>,
+    pub stored_entry_hash_lossy: Vec<u8>,
+    pub stored_signature_lossy: Vec<u8>,
+    pub recomputed_hash: Vec<u8>,
+    pub expected_signature: Option<Vec<u8>>,
+    pub present: [bool; 11],
+}
+
+pub open spec fn parent_before(raw: Seq<LedgerRawEntry>, i: int, genesis: Seq<u16>) -> Seq<u16>
+    decreases i,
+{
+    if i <= 0 {
+        genesis
+    } else if !raw[i - 1].is_object {
+        parent_before(raw, i - 1, genesis)
+    } else {
+        match raw[i - 1].entry_hash_units {
+            Some(h) => h@,
+            None => Seq::<u16>::empty(),
+        }
+    }
+}
+
+pub fn u16_eq(a: &Vec<u16>, b: &Vec<u16>) -> (res: bool)
+    ensures
+        res <==> (a@ == b@),
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len()
+        invariant
+            0 <= i <= a.len(),
+            a.len() == b.len(),
+            forall|k: int| 0 <= k < i ==> a@[k] == b@[k],
+        decreases a.len() - i,
+    {
+        if a[i] != b[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    assert(a@ =~= b@);
+    true
+}
+
+pub open spec fn digit_byte(d: int) -> u8 {
+    (0x30 + d) as u8
+}
+
+pub open spec fn decimal_spec(n: nat) -> Seq<u8>
+    decreases n,
+{
+    if n < 10 {
+        seq![digit_byte(n as int)]
+    } else {
+        decimal_spec((n / 10) as nat) + seq![digit_byte((n % 10) as int)]
+    }
+}
+
+pub fn decimal_of_index(i: usize) -> (res: Vec<u8>)
+    ensures
+        res@ == decimal_spec(i as nat),
+    decreases i,
+{
+    if i < 10 {
+        let mut out: Vec<u8> = Vec::new();
+        out.push(b'0' + (i as u8));
+        assert(out@ == seq![digit_byte(i as int)]);
+        out
+    } else {
+        let mut out = decimal_of_index(i / 10);
+        out.push(b'0' + ((i % 10) as u8));
+        assert(out@ == decimal_spec((i / 10) as nat) + seq![digit_byte((i % 10) as int)]);
+        out
+    }
+}
+
+pub fn prepare_ledger_flags(
+    raw: &Vec<LedgerRawEntry>,
+    genesis: &Vec<u16>,
+    signing_key_provided: bool,
+) -> (inputs: Vec<LedgerEntryInput>)
+    ensures
+        inputs@.len() == raw@.len(),
+        forall|i: int| 0 <= i < raw@.len() ==> {
+            let e = #[trigger] raw@[i];
+            let f = inputs@[i];
+            &&& f.is_object == e.is_object
+            &&& (!e.is_object ==> (!f.seq_is_integer && !f.seq_matches_index && !f.parent_hash_valid && !f.content_hash_valid && !f.signature_valid))
+            &&& (e.is_object ==> f.seq_is_integer == e.seq_digits.is_some())
+            &&& (e.is_object && f.seq_matches_index ==> e.seq_digits.is_some() && e.seq_digits.unwrap()@ == decimal_spec(i as nat))
+            &&& (e.is_object && f.parent_hash_valid ==> e.parent_hash.is_some() && e.parent_hash.unwrap()@ == parent_before(raw@, i, genesis@))
+            &&& (e.is_object ==> (
+                f.missing_seq == !e.present[0]
+                && f.missing_tx_id == !e.present[1]
+                && f.missing_kind == !e.present[2]
+                && f.missing_agent_id == !e.present[3]
+                && f.missing_action == !e.present[4]
+                && f.missing_proof_digest == !e.present[5]
+                && f.missing_state_before == !e.present[6]
+                && f.missing_state_after == !e.present[7]
+                && f.missing_counterfactual == !e.present[8]
+                && f.missing_detail == !e.present[9]
+                && f.missing_parent_hash == !e.present[10]
+            ))
+            &&& (e.is_object && f.content_hash_valid ==> e.stored_entry_hash_lossy@ == e.recomputed_hash@)
+            &&& (e.is_object && f.signature_valid ==> signing_key_provided && e.seq_digits.is_some() && e.expected_signature.is_some() && e.stored_signature_lossy@ == e.expected_signature.unwrap()@)
+        },
+{
+    let mut inputs: Vec<LedgerEntryInput> = Vec::new();
+    let mut parent: Vec<u16> = genesis.clone();
+    let mut i: usize = 0;
+    while i < raw.len()
+        invariant
+            0 <= i <= raw@.len(),
+            inputs@.len() == i,
+            parent@ == parent_before(raw@, i as int, genesis@),
+            forall|k: int| 0 <= k < i ==> {
+                let e = #[trigger] raw@[k];
+                let f = inputs@[k];
+                &&& f.is_object == e.is_object
+                &&& (!e.is_object ==> (!f.seq_is_integer && !f.seq_matches_index && !f.parent_hash_valid && !f.content_hash_valid && !f.signature_valid))
+                &&& (e.is_object ==> f.seq_is_integer == e.seq_digits.is_some())
+                &&& (e.is_object && f.seq_matches_index ==> e.seq_digits.is_some() && e.seq_digits.unwrap()@ == decimal_spec(k as nat))
+                &&& (e.is_object && f.parent_hash_valid ==> e.parent_hash.is_some() && e.parent_hash.unwrap()@ == parent_before(raw@, k, genesis@))
+                &&& (e.is_object ==> (
+                    f.missing_seq == !e.present[0]
+                    && f.missing_tx_id == !e.present[1]
+                    && f.missing_kind == !e.present[2]
+                    && f.missing_agent_id == !e.present[3]
+                    && f.missing_action == !e.present[4]
+                    && f.missing_proof_digest == !e.present[5]
+                    && f.missing_state_before == !e.present[6]
+                    && f.missing_state_after == !e.present[7]
+                    && f.missing_counterfactual == !e.present[8]
+                    && f.missing_detail == !e.present[9]
+                    && f.missing_parent_hash == !e.present[10]
+                ))
+                &&& (e.is_object && f.content_hash_valid ==> e.stored_entry_hash_lossy@ == e.recomputed_hash@)
+                &&& (e.is_object && f.signature_valid ==> signing_key_provided && e.seq_digits.is_some() && e.expected_signature.is_some() && e.stored_signature_lossy@ == e.expected_signature.unwrap()@)
+            },
+        decreases raw@.len() - i,
+    {
+        let e = &raw[i];
+        if !e.is_object {
+            inputs.push(LedgerEntryInput {
+                is_object: false,
+                seq_is_integer: false,
+                seq_matches_index: false,
+                parent_hash_valid: false,
+                missing_seq: false,
+                missing_tx_id: false,
+                missing_kind: false,
+                missing_agent_id: false,
+                missing_action: false,
+                missing_proof_digest: false,
+                missing_state_before: false,
+                missing_state_after: false,
+                missing_counterfactual: false,
+                missing_detail: false,
+                missing_parent_hash: false,
+                content_hash_valid: false,
+                signature_valid: false,
+            });
+            assert(!raw@[i as int].is_object);
+            i = i + 1;
+            assert(parent@ == parent_before(raw@, i as int, genesis@));
+            continue;
+        }
+        let seq_is_integer = e.seq_digits.is_some();
+        let idx_digits = decimal_of_index(i);
+        let seq_matches_index = match &e.seq_digits {
+            Some(s) => bytes_eq(s, &idx_digits),
+            None => false,
+        };
+        assert(!seq_matches_index || (e.seq_digits.is_some() && e.seq_digits.unwrap()@ == decimal_spec(i as nat)));
+        let parent_hash_valid = match &e.parent_hash {
+            Some(p) => u16_eq(p, &parent),
+            None => false,
+        };
+        let content_hash_valid = bytes_eq(&e.stored_entry_hash_lossy, &e.recomputed_hash);
+        let signature_valid = if signing_key_provided && seq_is_integer {
+            match &e.expected_signature {
+                Some(exp) => bytes_eq(&e.stored_signature_lossy, exp),
+                None => false,
+            }
+        } else {
+            false
+        };
+        parent = match &e.entry_hash_units {
+            Some(h) => h.clone(),
+            None => Vec::new(),
+        };
+        inputs.push(LedgerEntryInput {
+            is_object: true,
+            seq_is_integer,
+            seq_matches_index,
+            parent_hash_valid,
+            missing_seq: !e.present[0],
+            missing_tx_id: !e.present[1],
+            missing_kind: !e.present[2],
+            missing_agent_id: !e.present[3],
+            missing_action: !e.present[4],
+            missing_proof_digest: !e.present[5],
+            missing_state_before: !e.present[6],
+            missing_state_after: !e.present[7],
+            missing_counterfactual: !e.present[8],
+            missing_detail: !e.present[9],
+            missing_parent_hash: !e.present[10],
+            content_hash_valid,
+            signature_valid,
+        });
+        i = i + 1;
+    }
+    inputs
 }
 
 } // verus!

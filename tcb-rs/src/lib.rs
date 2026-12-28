@@ -581,6 +581,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn ledger_prepare_flags_multi_digit_index_and_non_string_entry_hash_parent() {
+        // Multi-digit index (12 entries: seq 0..=11) exercises decimal_of_index for i >= 10.
+        let k = key(b'L');
+        let mut parent = GENESIS_HASH.to_string();
+        let mut chain: Vec<JsonValue> = Vec::new();
+        for i in 0..12usize {
+            let mut m = std::collections::BTreeMap::new();
+            m.insert(u16_from_str("seq"), JsonValue::Int(i.to_string()));
+            m.insert(u16_from_str("tx_id"), JsonValue::Str(u16_from_str(&format!("tx-{}", i))));
+            m.insert(u16_from_str("kind"), JsonValue::Str(u16_from_str("action")));
+            m.insert(u16_from_str("agent_id"), JsonValue::Str(u16_from_str("agent-1")));
+            m.insert(u16_from_str("action"), JsonValue::Str(u16_from_str("transfer")));
+            m.insert(u16_from_str("proof_digest"), JsonValue::Str(u16_from_str("p")));
+            m.insert(u16_from_str("state_before"), JsonValue::Str(u16_from_str("s0")));
+            m.insert(u16_from_str("state_after"), JsonValue::Str(u16_from_str("s1")));
+            m.insert(u16_from_str("counterfactual"), JsonValue::Str(u16_from_str("cf")));
+            m.insert(u16_from_str("detail"), JsonValue::Str(u16_from_str("d")));
+            m.insert(u16_from_str("parent_hash"), JsonValue::Str(u16_from_str(&parent)));
+            let eh = ledger_entry_hash(&m);
+            let sig = ledger_signature(&k, &i.to_string(), &eh);
+            m.insert(u16_from_str("entry_hash"), JsonValue::Str(u16_from_str(&eh)));
+            m.insert(u16_from_str("signature"), JsonValue::Str(u16_from_str(&sig)));
+            parent = eh;
+            chain.push(JsonValue::Object(m));
+        }
+        let v_ok = verify_ledger_chain(&chain, Some(&k));
+        assert!(v_ok.ok(), "12-entry chain should verify: {:?}", v_ok.errors);
+
+        // Non-string entry_hash updates running parent to empty UTF-16 slice.
+        let mut non_str_eh = chain[..2].to_vec();
+        if let JsonValue::Object(m) = &mut non_str_eh[0] {
+            m.insert(u16_from_str("entry_hash"), JsonValue::Int("999".into()));
+        }
+        if let JsonValue::Object(m) = &mut non_str_eh[1] {
+            m.insert(u16_from_str("parent_hash"), JsonValue::Str(Vec::new()));
+        }
+        let v_non_str = verify_ledger_chain(&non_str_eh, Some(&k));
+        assert!(
+            !v_non_str.errors.iter().any(|e| e.contains("entry 1: parent hash")),
+            "entry 1 with empty parent_hash should match empty parent after non-string entry_hash: {:?}",
+            v_non_str.errors
+        );
+    }
+
     // ---------------- policy lineage ----------------
 
     const LINEAGE: &str = r#"[{"anchor_hash": "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["read", "transfer"], "amount_actions": ["transfer"], "amount_max": "100", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a", "acct:b"]}, "policy_digest": "0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143", "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 0, "signature": "e2bf8ff9b703c0502241ad4c077b6982cfb2ba5b3d2ef7df4615fcbed66e4acd"}, {"anchor_hash": "a14f0c942c216443f055b2d42f8bfa918939ab8502e50a0e3a6e4c6da49c1cbf", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["transfer"], "amount_actions": ["transfer"], "amount_max": "40", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a"]}, "policy_digest": "7d94e97c0fa559756cff68e495a68b13e0b8872a06aab6bd23d8dfd7c115a85f", "prev_hash": "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03", "seq": 1, "signature": "43be9fe086d1d860bcb22425d3e314648a7b884d6a1c4663b0cdea00887f8e81"}]"#;
