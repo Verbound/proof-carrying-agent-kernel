@@ -467,6 +467,120 @@ mod tests {
         assert!(!v.ok());
     }
 
+    #[test]
+    fn ledger_quirks_non_object_missing_seq_missing_key_empty_and_missing_fields() {
+        // Empty chain with key is accepted; without key is rejected with missing-key error.
+        let v_empty_ok = verify_ledger_chain(&[], Some(&key(b'L')));
+        assert!(v_empty_ok.ok(), "{:?}", v_empty_ok.errors);
+        let v_empty_nokey = verify_ledger_chain(&[], None);
+        assert_eq!(
+            v_empty_nokey.errors,
+            vec!["signing key not provided; ledger HMAC signatures cannot be checked"]
+        );
+
+        // Non-object entry in the middle: adds "not an object" and leaves parent unchanged.
+        let base = arr(&p(LEDGER));
+        let mid_non_obj = vec![base[0].clone(), p(r#""not-an-object""#), base[1].clone()];
+        let v_mid = verify_ledger_chain(&mid_non_obj, Some(&key(b'L')));
+        assert_eq!(
+            v_mid.errors,
+            vec![
+                "entry 1: not an object",
+                "entry 2: sequence number 1 out of order (deletion or reorder)",
+            ]
+        );
+
+        // Non-object entry at index 0: parent stays at genesis, so entry 1 fails parent hash.
+        let lead_non_obj = vec![p(r#""x""#), base[1].clone()];
+        let v_lead = verify_ledger_chain(&lead_non_obj, Some(&key(b'L')));
+        assert_eq!(
+            v_lead.errors,
+            vec![
+                "entry 0: not an object",
+                "entry 1: parent hash does not match predecessor",
+            ]
+        );
+
+        // Non-integer seq (string) with signing key: seq, content hash, missing-seq signature.
+        let mut str_seq = arr(&p(LEDGER));
+        if let JsonValue::Object(m) = &mut str_seq[0] {
+            m.insert("seq".encode_utf16().collect(), JsonValue::Str("0".encode_utf16().collect()));
+        }
+        let v_str_seq = verify_ledger_chain(&str_seq[..1], Some(&key(b'L')));
+        assert_eq!(
+            v_str_seq.errors,
+            vec![
+                "entry 0: missing or non-integer seq",
+                "entry 0: content hash mismatch (entry altered)",
+                "entry 0: HMAC signature invalid (missing seq)",
+            ]
+        );
+
+        // Missing seq field with signing key: seq, missing field seq, content hash, missing-seq signature.
+        let mut missing_seq = arr(&p(LEDGER));
+        if let JsonValue::Object(m) = &mut missing_seq[0] {
+            m.remove(&"seq".encode_utf16().collect::<Vec<u16>>());
+        }
+        let v_miss_seq = verify_ledger_chain(&missing_seq[..1], Some(&key(b'L')));
+        assert_eq!(
+            v_miss_seq.errors,
+            vec![
+                "entry 0: missing or non-integer seq",
+                "entry 0: missing field seq",
+                "entry 0: content hash mismatch (entry altered)",
+                "entry 0: HMAC signature invalid (missing seq)",
+            ]
+        );
+
+        // Missing seq field WITHOUT signing key: missing-key comes first, no per-entry signature error.
+        let v_miss_seq_nokey = verify_ledger_chain(&missing_seq[..1], None);
+        assert_eq!(
+            v_miss_seq_nokey.errors,
+            vec![
+                "signing key not provided; ledger HMAC signatures cannot be checked",
+                "entry 0: missing or non-integer seq",
+                "entry 0: missing field seq",
+                "entry 0: content hash mismatch (entry altered)",
+            ]
+        );
+
+        // Missing body fields reported in LEDGER_BODY_FIELDS order; missing entry_hash/signature are not body fields.
+        let mut missing_fields = arr(&p(LEDGER));
+        if let JsonValue::Object(m) = &mut missing_fields[0] {
+            m.remove(&"parent_hash".encode_utf16().collect::<Vec<u16>>());
+            m.remove(&"tx_id".encode_utf16().collect::<Vec<u16>>());
+            m.remove(&"entry_hash".encode_utf16().collect::<Vec<u16>>());
+            m.remove(&"signature".encode_utf16().collect::<Vec<u16>>());
+        }
+        let v_miss_fields = verify_ledger_chain(&missing_fields[..1], Some(&key(b'L')));
+        assert_eq!(
+            v_miss_fields.errors,
+            vec![
+                "entry 0: parent hash does not match predecessor",
+                "entry 0: missing field tx_id",
+                "entry 0: missing field parent_hash",
+                "entry 0: content hash mismatch (entry altered)",
+                "entry 0: HMAC signature invalid (forged or re-written chain)",
+            ]
+        );
+
+        // Next parent follows stored entry_hash, not recomputed hash.
+        let mut stored_parent = arr(&p(LEDGER));
+        let fake_hash = "1111111111111111111111111111111111111111111111111111111111111111";
+        if let JsonValue::Object(m) = &mut stored_parent[0] {
+            m.insert("entry_hash".encode_utf16().collect(), JsonValue::Str(fake_hash.encode_utf16().collect()));
+        }
+        if let JsonValue::Object(m) = &mut stored_parent[1] {
+            m.insert("parent_hash".encode_utf16().collect(), JsonValue::Str(fake_hash.encode_utf16().collect()));
+        }
+        let v_sp = verify_ledger_chain(&stored_parent, Some(&key(b'L')));
+        assert!(
+            !v_sp.errors.iter().any(|e| e.contains("entry 1: parent hash")),
+            "entry 1 should match stored entry_hash: {:?}",
+            v_sp.errors
+        );
+    }
+
     // ---------------- policy lineage ----------------
 
     const LINEAGE: &str = r#"[{"anchor_hash": "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["read", "transfer"], "amount_actions": ["transfer"], "amount_max": "100", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a", "acct:b"]}, "policy_digest": "0e7316c5a7cc9b6d48af722e9dd8824584aa706615d6e77a086b98fab3c21143", "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000", "seq": 0, "signature": "e2bf8ff9b703c0502241ad4c077b6982cfb2ba5b3d2ef7df4615fcbed66e4acd"}, {"anchor_hash": "a14f0c942c216443f055b2d42f8bfa918939ab8502e50a0e3a6e4c6da49c1cbf", "author_id": "human", "policy": {"action_privileged_args": [["write_record", ["resource", "value"]]], "allowed_actions": ["transfer"], "amount_actions": ["transfer"], "amount_max": "40", "amount_min": "0", "privileged_args": ["amount", "recipient", "resource"], "recipient_allowlist": ["acct:b"], "require_trusted_provenance": true, "resource_allowlist": ["acct:a"]}, "policy_digest": "7d94e97c0fa559756cff68e495a68b13e0b8872a06aab6bd23d8dfd7c115a85f", "prev_hash": "4611181788140555af477581c22fd4ad89fdea7819fa9b7603edb2e466855b03", "seq": 1, "signature": "43be9fe086d1d860bcb22425d3e314648a7b884d6a1c4663b0cdea00887f8e81"}]"#;

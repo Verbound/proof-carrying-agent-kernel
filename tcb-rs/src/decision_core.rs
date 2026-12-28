@@ -1,28 +1,36 @@
-//! Verbound v0.7 — Verus-checked Rust Layer 1 decision core.
+//! Verbound v0.10 (staged for review) — Verus-checked Rust decision core.
 //!
-//! This module is the sole Layer 1 acceptance authority, called by `verifier.rs`
-//! inside `verbound-tcb` for:
+//! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
 //! 2. `decide_action_proof`
 //! 3. `decide_policy_refinement`
 //! 4. `decide_policy_lineage`
+//! 5. `decide_ledger_chain`
 //!
-//! The `verifier.rs` adapter still performs fail-closed rejections on malformed
-//! JSON and parse errors.
+//! For the four Layer 1 procedures above, this module is the sole Layer 1
+//! acceptance path while `verifier.rs` still performs fail-closed rejections on
+//! malformed inputs, missing fields, and parse errors. For ledger chains,
+//! `decide_ledger_chain` is the sole ledger acceptance path while the ledger
+//! adapter in `verifier.rs` still performs fail-closed rejections on non-object
+//! entries, missing fields, and parse errors (and computes hash, parent, and
+//! HMAC flags).
 //!
 //! Scope and residual trusted base:
 //! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`) for
 //!   panic-freedom, termination, and one-directional acceptance soundness
 //!   (empty reasons or `None` implies the specification holds; completeness and
-//!   rejection-reason correspondence are not proved) of the four decision
+//!   rejection-reason correspondence are not proved) of the five decision
 //!   functions above, with zero `admit`, `assume`, or `external_body`.
-//! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) is passed
-//!   in as boolean flags or precomputed digest bytes by `verifier.rs`. Proving
-//!   that those flags are `true` is not a proof that the MAC, digest, or
-//!   signature computation in `crypto.rs` is correct.
-//! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter and remaining
-//!   operations, `crypto.rs`, `ed25519-dalek`, `main.rs`, `rustc`/LLVM/linker,
-//!   Verus/Z3, key storage, SQLite, and the host OS remain in the trusted base.
+//! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) and
+//!   adapter-computed flags are passed in by `verifier.rs`. Proving that those
+//!   flags are `true` is not a proof of `verify_ledger_chain` in `verifier.rs`,
+//!   ledger hashing, HMAC, or `crypto.rs`.
+//! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter (including the
+//!   ledger adapter) and remaining operations (`verify_ed25519_certificate`,
+//!   `verify_stock_replenishment`, `verify_stock_ledger`), `crypto.rs`,
+//!   `ed25519-dalek`, `main.rs`, `lib.rs`, Python kernel and `cryptography`,
+//!   `rustc`/LLVM/linker, Verus/Z3/`vstd`, key storage, SQLite, and the host OS
+//!   remain in the trusted base.
 
 use vstd::prelude::*;
 
@@ -1815,6 +1823,150 @@ pub fn decide_policy_lineage(
         i = i + 1;
     }
 
+    reasons
+}
+
+
+// ===========================================================================
+// 6. Causal ledger chain decision
+// ===========================================================================
+
+#[derive(Clone, Copy, Debug)]
+pub struct LedgerEntryInput {
+    pub is_object: bool,
+    pub seq_is_integer: bool,
+    pub seq_matches_index: bool,
+    pub parent_hash_valid: bool,
+    pub missing_seq: bool,
+    pub missing_tx_id: bool,
+    pub missing_kind: bool,
+    pub missing_agent_id: bool,
+    pub missing_action: bool,
+    pub missing_proof_digest: bool,
+    pub missing_state_before: bool,
+    pub missing_state_after: bool,
+    pub missing_counterfactual: bool,
+    pub missing_detail: bool,
+    pub missing_parent_hash: bool,
+    pub content_hash_valid: bool,
+    pub signature_valid: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LedgerReason {
+    MissingSigningKey,
+    NotObject { idx: usize },
+    SeqOutOfOrder { idx: usize },
+    SeqMissingOrNonInteger { idx: usize },
+    ParentHashMismatch { idx: usize },
+    MissingBodyField { idx: usize, field: usize },
+    ContentHashMismatch { idx: usize },
+    SignatureInvalid { idx: usize },
+    SignatureMissingSeq { idx: usize },
+}
+
+pub open spec fn ledger_fields_present_spec(e: LedgerEntryInput) -> bool {
+    !e.missing_seq
+        && !e.missing_tx_id
+        && !e.missing_kind
+        && !e.missing_agent_id
+        && !e.missing_action
+        && !e.missing_proof_digest
+        && !e.missing_state_before
+        && !e.missing_state_after
+        && !e.missing_counterfactual
+        && !e.missing_detail
+        && !e.missing_parent_hash
+}
+
+pub open spec fn ledger_entry_ok_spec(e: LedgerEntryInput) -> bool {
+    e.is_object
+        && e.seq_is_integer
+        && e.seq_matches_index
+        && e.parent_hash_valid
+        && ledger_fields_present_spec(e)
+        && e.content_hash_valid
+        && e.signature_valid
+}
+
+pub fn decide_ledger_chain(
+    entries: &Vec<LedgerEntryInput>,
+    signing_key_provided: bool,
+) -> (reasons: Vec<LedgerReason>)
+    ensures
+        reasons@.len() == 0 ==> (
+            signing_key_provided
+                && forall|i: int| 0 <= i < entries@.len() ==> ledger_entry_ok_spec((#[trigger] entries@[i]))
+        ),
+{
+    let mut reasons: Vec<LedgerReason> = Vec::new();
+    if !signing_key_provided {
+        reasons.push(LedgerReason::MissingSigningKey);
+    }
+    let mut i: usize = 0;
+    while i < entries.len()
+        invariant
+            0 <= i <= entries@.len(),
+            reasons@.len() == 0 ==> signing_key_provided,
+            reasons@.len() == 0 ==> forall|k: int| 0 <= k < i ==> ledger_entry_ok_spec((#[trigger] entries@[k])),
+        decreases entries@.len() - i,
+    {
+        let e = entries[i];
+        if !e.is_object {
+            reasons.push(LedgerReason::NotObject { idx: i });
+        } else {
+            if !e.seq_is_integer {
+                reasons.push(LedgerReason::SeqMissingOrNonInteger { idx: i });
+            } else if !e.seq_matches_index {
+                reasons.push(LedgerReason::SeqOutOfOrder { idx: i });
+            }
+            if !e.parent_hash_valid {
+                reasons.push(LedgerReason::ParentHashMismatch { idx: i });
+            }
+            if e.missing_seq {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 0 });
+            }
+            if e.missing_tx_id {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 1 });
+            }
+            if e.missing_kind {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 2 });
+            }
+            if e.missing_agent_id {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 3 });
+            }
+            if e.missing_action {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 4 });
+            }
+            if e.missing_proof_digest {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 5 });
+            }
+            if e.missing_state_before {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 6 });
+            }
+            if e.missing_state_after {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 7 });
+            }
+            if e.missing_counterfactual {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 8 });
+            }
+            if e.missing_detail {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 9 });
+            }
+            if e.missing_parent_hash {
+                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 10 });
+            }
+            if !e.content_hash_valid {
+                reasons.push(LedgerReason::ContentHashMismatch { idx: i });
+            }
+            if signing_key_provided && e.seq_is_integer && !e.signature_valid {
+                reasons.push(LedgerReason::SignatureInvalid { idx: i });
+            } else if signing_key_provided && !e.seq_is_integer {
+                reasons.push(LedgerReason::SignatureMissingSeq { idx: i });
+            }
+        }
+        i = i + 1;
+    }
     reasons
 }
 

@@ -11,9 +11,10 @@
 
 use crate::crypto::{ct_eq, hmac_sha256_hex, sha256_hex};
 use crate::decision_core::{
-    decide_action_proof, decide_capability_chain, decide_policy_lineage,
-    ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec, LineageReason,
-    PolicyAnchorInput, PolicyViewInput, ProofReason, RefinementError,
+    decide_action_proof, decide_capability_chain, decide_ledger_chain, decide_policy_lineage,
+    ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec,
+    LedgerEntryInput, LedgerReason, LineageReason, PolicyAnchorInput, PolicyViewInput, ProofReason,
+    RefinementError,
 };
 use crate::json::{
     cmp_code_points, display_from_u16_le_bytes, has_unpaired_surrogate, str_from_u16, u16_from_str,
@@ -517,19 +518,6 @@ const LEDGER_BODY_FIELDS: [&str; 11] = [
     "counterfactual", "detail", "parent_hash",
 ];
 
-fn body_of(o: &Obj, fields: &[&str], vd: &mut Verdict, label: &str) -> Obj {
-    let mut b = Obj::new();
-    for f in fields {
-        match get(o, f) {
-            Some(v) => {
-                b.insert(u16_from_str(f), v.clone());
-            }
-            None => vd.push(format!("{}: missing field {}", label, f)),
-        }
-    }
-    b
-}
-
 pub fn ledger_entry_hash(o: &Obj) -> String {
     let body: Obj = LEDGER_BODY_FIELDS
         .iter()
@@ -551,46 +539,112 @@ fn seq_string(o: &Obj) -> Option<String> {
 }
 
 pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) -> Verdict {
-    let mut vd = Verdict::default();
-    if signing_key.is_none() {
-        vd.push("signing key not provided; ledger HMAC signatures cannot be checked");
-    }
     let mut parent = u16_from_str(GENESIS_HASH);
+    let mut inputs: Vec<LedgerEntryInput> = Vec::with_capacity(entries.len());
+    let mut seqs: Vec<Option<String>> = Vec::with_capacity(entries.len());
+
     for (i, e) in entries.iter().enumerate() {
         let o = match e.as_object() {
             Some(o) => o,
             None => {
-                vd.push(format!("entry {}: not an object", i));
+                seqs.push(None);
+                inputs.push(LedgerEntryInput {
+                    is_object: false,
+                    seq_is_integer: false,
+                    seq_matches_index: false,
+                    parent_hash_valid: false,
+                    missing_seq: false,
+                    missing_tx_id: false,
+                    missing_kind: false,
+                    missing_agent_id: false,
+                    missing_action: false,
+                    missing_proof_digest: false,
+                    missing_state_before: false,
+                    missing_state_after: false,
+                    missing_counterfactual: false,
+                    missing_detail: false,
+                    missing_parent_hash: false,
+                    content_hash_valid: false,
+                    signature_valid: false,
+                });
                 continue;
             }
         };
+
         let seq = seq_string(o);
-        match &seq {
-            Some(s) if *s == i.to_string() => {}
-            Some(s) => vd.push(format!("entry {}: sequence number {} out of order (deletion or reorder)", i, s)),
-            None => vd.push(format!("entry {}: missing or non-integer seq", i)),
-        }
-        if get_u16(o, "parent_hash") != Some(parent.as_slice()) {
-            vd.push(format!("entry {}: parent hash does not match predecessor", i));
-        }
-        let mut tmp = Verdict::default();
-        let _ = body_of(o, &LEDGER_BODY_FIELDS, &mut tmp, &format!("entry {}", i));
-        vd.errors.extend(tmp.errors);
+        let seq_is_integer = seq.is_some();
+        let seq_matches_index = seq.as_deref() == Some(i.to_string().as_str());
+        let parent_hash_valid = get_u16(o, "parent_hash") == Some(parent.as_slice());
+
         let recomputed = ledger_entry_hash(o);
         let stored = get_str(o, "entry_hash").unwrap_or_default();
-        if !mac_eq(&recomputed, &stored) {
-            vd.push(format!("entry {}: content hash mismatch (entry altered)", i));
-        }
-        if let (Some(key), Some(s)) = (signing_key, &seq) {
-            let expected = ledger_signature(key, s, &stored);
-            let sig = get_str(o, "signature").unwrap_or_default();
-            if !mac_eq(&sig, &expected) {
-                vd.push(format!("entry {}: HMAC signature invalid (forged or re-written chain)", i));
+        let content_hash_valid = mac_eq(&recomputed, &stored);
+
+        let signature_valid = match (signing_key, &seq) {
+            (Some(key), Some(s)) => {
+                let expected = ledger_signature(key, s, &stored);
+                let sig = get_str(o, "signature").unwrap_or_default();
+                mac_eq(&sig, &expected)
             }
-        } else if signing_key.is_some() {
-            vd.push(format!("entry {}: HMAC signature invalid (missing seq)", i));
-        }
+            _ => false,
+        };
+
         parent = get_u16(o, "entry_hash").map(|s| s.to_vec()).unwrap_or_default();
+        seqs.push(seq);
+        inputs.push(LedgerEntryInput {
+            is_object: true,
+            seq_is_integer,
+            seq_matches_index,
+            parent_hash_valid,
+            missing_seq: get(o, "seq").is_none(),
+            missing_tx_id: get(o, "tx_id").is_none(),
+            missing_kind: get(o, "kind").is_none(),
+            missing_agent_id: get(o, "agent_id").is_none(),
+            missing_action: get(o, "action").is_none(),
+            missing_proof_digest: get(o, "proof_digest").is_none(),
+            missing_state_before: get(o, "state_before").is_none(),
+            missing_state_after: get(o, "state_after").is_none(),
+            missing_counterfactual: get(o, "counterfactual").is_none(),
+            missing_detail: get(o, "detail").is_none(),
+            missing_parent_hash: get(o, "parent_hash").is_none(),
+            content_hash_valid,
+            signature_valid,
+        });
+    }
+
+    let reasons = decide_ledger_chain(&inputs, signing_key.is_some());
+    let mut vd = Verdict::default();
+    for r in reasons {
+        let msg = match r {
+            LedgerReason::MissingSigningKey => {
+                "signing key not provided; ledger HMAC signatures cannot be checked".to_string()
+            }
+            LedgerReason::NotObject { idx } => format!("entry {}: not an object", idx),
+            LedgerReason::SeqOutOfOrder { idx } => format!(
+                "entry {}: sequence number {} out of order (deletion or reorder)",
+                idx,
+                seqs[idx].as_deref().unwrap_or("")
+            ),
+            LedgerReason::SeqMissingOrNonInteger { idx } => {
+                format!("entry {}: missing or non-integer seq", idx)
+            }
+            LedgerReason::ParentHashMismatch { idx } => {
+                format!("entry {}: parent hash does not match predecessor", idx)
+            }
+            LedgerReason::MissingBodyField { idx, field } => {
+                format!("entry {}: missing field {}", idx, LEDGER_BODY_FIELDS[field])
+            }
+            LedgerReason::ContentHashMismatch { idx } => {
+                format!("entry {}: content hash mismatch (entry altered)", idx)
+            }
+            LedgerReason::SignatureInvalid { idx } => {
+                format!("entry {}: HMAC signature invalid (forged or re-written chain)", idx)
+            }
+            LedgerReason::SignatureMissingSeq { idx } => {
+                format!("entry {}: HMAC signature invalid (missing seq)", idx)
+            }
+        };
+        vd.push(msg);
     }
     vd
 }
