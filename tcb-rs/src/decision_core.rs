@@ -1,4 +1,4 @@
-//! Verbound v0.12 (staged for review) — Verus-checked Rust decision core.
+//! Verbound v0.12.0 — Verus-checked Rust decision core.
 //!
 //! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
@@ -7,7 +7,7 @@
 //! 4. `decide_policy_lineage`
 //! 5. `decide_ledger_chain`
 //! 6. `prepare_ledger_flags`
-//! 7. Ledger field extraction and assembly (v0.12, staged for review):
+//! 7. Ledger field extraction and assembly (v0.12.0):
 //!    `utf16_lossy_bytes`, `extract_ledger_entry`, `extract_ledger_entries`,
 //!    and `assemble_ledger_raw` (with `JsonValue`
 //!    defined in this file and re-exported by `json.rs`).
@@ -77,7 +77,7 @@
 //!   `vstd`'s `Vec::push` specification, which carries no length-bound precondition. This does not
 //!   prove that inputs longer than `usize::MAX / 4` are unreachable, and it does not prove anything
 //!   about allocation failure or memory limits. The spike returned empty bytes above that length;
-//!   v0.11.1 had no such guard, and neither does v0.12 (staged for review).
+//!   v0.11.1 had no such guard, and neither does v0.12.0.
 //! * No timing claim is made for the moved extraction functions. The v0.11.1 comparison-timing
 //!   limits remain: the ledger comparisons are not proved constant-time, and a length mismatch
 //!   returns early.
@@ -2307,7 +2307,7 @@ pub fn prepare_ledger_flags(
 }
 
 // ===========================================================================
-// 7. Ledger field extraction and assembly (v0.12, staged for review)
+// 7. Ledger field extraction and assembly (v0.12.0)
 //    Verus checks these functions for panic-freedom and termination only
 //    (and `utf16_lossy_bytes` against its own `utf16_lossy_spec`).
 //    Correspondence of `BTreeMap` lookup and extraction to map contents and to
