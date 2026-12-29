@@ -1,4 +1,4 @@
-//! Verbound v0.11.1 — Verus-checked Rust decision core.
+//! Verbound v0.12 (staged for review) — Verus-checked Rust decision core.
 //!
 //! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
@@ -7,42 +7,109 @@
 //! 4. `decide_policy_lineage`
 //! 5. `decide_ledger_chain`
 //! 6. `prepare_ledger_flags`
+//! 7. Ledger field extraction and assembly (v0.12, staged for review):
+//!    `utf16_lossy_bytes`, `extract_ledger_entry`, `extract_ledger_entries`,
+//!    and `assemble_ledger_raw` (with `JsonValue`
+//!    defined in this file and re-exported by `json.rs`).
 //!
 //! For the four Layer 1 procedures above, this module is the sole Layer 1
 //! acceptance path while `verifier.rs` still performs fail-closed rejections on
 //! malformed inputs, missing fields, and parse errors. For ledger chains,
-//! `verify_ledger_chain` extracts typed fields from already-parsed JSON, calls
-//! `prepare_ledger_flags`, and then calls `decide_ledger_chain` as the sole
-//! ledger acceptance path while the ledger adapter in `verifier.rs` still
-//! performs fail-closed rejections on non-object entries, missing fields, and
-//! parse errors (and computes `ledger_entry_hash` and `ledger_signature`).
+//! `decide_ledger_chain` remains the sole ledger acceptance path (reached via
+//! separate calls from `verify_ledger_chain`); the ledger adapter in `verifier.rs` performs no
+//! independent fail-closed rejections — it formats and returns the reasons from
+//! `decide_ledger_chain` (and computes `ledger_entry_hash` and
+//! `ledger_signature`), while `main.rs` (`handle`, `arr`, `key_from`) and
+//! `json.rs` (`parse`) reject non-UTF-8 stdin, invalid JSON, non-object
+//! requests, missing/unknown `op`, missing/non-array `entries`, and malformed
+//! `signing_key_hex`/`signing_key_utf8`.
 //!
 //! Scope, assumptions, and residual trusted base:
-//! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`) for
+//! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`):
+//!   zero `admit`, `assume`, or `external_body` in `decision_core.rs`; the check relies on `vstd`'s
+//!   specifications (including `BTreeMap`, `Vec`, and integer operations), which remain trusted.
+//! * For the five decision functions and `prepare_ledger_flags`, Verus checks
 //!   panic-freedom, termination, and one-directional acceptance soundness
 //!   (empty reasons or `None` implies the specification holds; completeness,
 //!   functional correctness, and rejection-reason correspondence are not
-//!   proved) of the five decision functions and `prepare_ledger_flags` above,
-//!   with zero `admit`, `assume`, or `external_body`.
-//! * Assumptions left outside the check: the adapter's extraction of typed
-//!   fields from JSON is faithful; recomputed hash bytes are the SHA-256
-//!   ledger hash; expected signature bytes are the HMAC ledger signature; and
-//!   lossy `get_str` conversion is whatever that conversion produces.
+//!   proved).
+//! * Verus checks the Rust source of `tcb-rs/src/decision_core.rs`, including `utf16_lossy_bytes`,
+//!   `extract_ledger_entry`, `extract_ledger_entries`, and `assemble_ledger_raw`, for panic-freedom
+//!   and termination only, relative to the shared `JsonValue` model and `vstd` `BTreeMap`
+//!   specifications; `json.rs` is not proved to implement that model. In addition,
+//!   `utf16_lossy_bytes` returns bytes equal to `utf16_lossy_spec(s@, 0)`, relative to that
+//!   specification (it has no preconditions). Whole-file Verus run: 128 verified, 0 errors.
+//! * One-directional acceptance soundness does NOT apply to the new extraction and assembly
+//!   functions. Correspondence of `BTreeMap` lookup and field extraction to map contents and to the
+//!   JSON request is not proved. Equivalence of `utf16_lossy_bytes` to `String::from_utf16_lossy`
+//!   is tested (270,273,857 cases, 0 mismatches), not proved.
+//! * `verify_ledger_chain` makes separate calls, in order: `extract_ledger_entries` (once) → crypto
+//!   inputs (`ledger_entry_hash`, `ledger_signature`) → `assemble_ledger_raw` →
+//!   `prepare_ledger_flags` → `decide_ledger_chain`. `ledger_entry_hash` still reads the eleven
+//!   body fields itself, separately from the checked extraction; the checked extraction does not
+//!   cover what is hashed.
+//! * `JsonValue` is defined in this checked file, but the parser in `json.rs`
+//!   that builds it remains unchecked; checking `decision_core.rs` does not
+//!   mean `json.rs` is checked. Manually written `Clone`, `Debug`, and
+//!   `PartialEq` for `JsonValue` outside `verus!` remain unchecked.
+//! * Assumptions left outside the check: the parsed `JsonValue` is what
+//!   `json.rs` produced from the request; `utf16_lossy_bytes` matches
+//!   `String::from_utf16_lossy` (tested, not proved); recomputed hash bytes are
+//!   the SHA-256 ledger hash; expected signature bytes are the HMAC ledger
+//!   signature; and lossy UTF-16→UTF-8 reads remain lossy.
 //! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) and
 //!   adapter-computed inputs are passed in by `verifier.rs`. Checking
-//!   `prepare_ledger_flags` and `decide_ledger_chain` is not a proof of
-//!   `verify_ledger_chain` in `verifier.rs`, ledger hashing, HMAC, `json.rs`,
-//!   `crypto.rs`, or the compiled binary.
+//!   `decision_core.rs` is not a proof of `verify_ledger_chain` in
+//!   `verifier.rs`, ledger hashing, canonical JSON, SHA-256, HMAC, `json.rs`,
+//!   `crypto.rs`, `main.rs`, or the compiled binary.
 //! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter (including the
 //!   remaining ledger adapter) and remaining operations
 //!   (`verify_ed25519_certificate`, `verify_stock_replenishment`,
 //!   `verify_stock_ledger`), `crypto.rs`, `ed25519-dalek`, `main.rs`, `lib.rs`,
 //!   Python kernel and `cryptography`, `rustc`/LLVM/linker, Verus/Z3/`vstd`,
 //!   key storage, SQLite, and the host OS remain in the trusted base.
+//! * The residual trusted base also includes the hand-written `Clone`, `Debug`, and `PartialEq`
+//!   implementations for `JsonValue` (in `decision_core.rs`, outside `verus!`) and the `json.rs`
+//!   re-export of `JsonValue`, all unchecked.
+//! * The `usize::MAX / 4` length guard from the earlier unwired spike was removed:
+//!   `utf16_lossy_bytes` and `lossy_str_ascii` have no such input-length guard, and it was not
+//!   moved into a `requires` clause. Method: removal without a replacement `requires`, relying on
+//!   `vstd`'s `Vec::push` specification, which carries no length-bound precondition. This does not
+//!   prove that inputs longer than `usize::MAX / 4` are unreachable, and it does not prove anything
+//!   about allocation failure or memory limits. The spike returned empty bytes above that length;
+//!   v0.11.1 had no such guard, and neither does v0.12 (staged for review).
+//! * No timing claim is made for the moved extraction functions. The v0.11.1 comparison-timing
+//!   limits remain: the ledger comparisons are not proved constant-time, and a length mismatch
+//!   returns early.
 
 use vstd::prelude::*;
 
 verus! {
+
+use std::collections::BTreeMap;
+
+// `vstd::std_specs::btree` is only present when Verus runs (with `verus_keep_ghost`);
+// standard `cargo build` compiles `decision_core.rs` against the runtime `vstd` crate
+// where this ghost-spec module is not exported, so the import is gated accordingly.
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::btree::*;
+
+/// Parsed JSON value shared with `json.rs` (which re-exports this type and keeps the
+/// unchecked parser). `Clone`, `Debug`, and `PartialEq` are implemented by hand outside
+/// `verus!` because Verus rejects `#[derive(Clone, Debug)]` on recursive enums inside
+/// `verus!`.
+pub enum JsonValue {
+    Null,
+    Bool(bool),
+    /// Integer literal, normalized (no leading zeros, `-0` -> `0`). Arbitrary precision.
+    Int(String),
+    /// Non-integer number literal (contained `.` or exponent), evaluated as IEEE-754 double
+    /// exactly as Python's `json.loads` does.
+    Float(f64),
+    Str(Vec<u16>),
+    Array(Vec<JsonValue>),
+    Object(BTreeMap<Vec<u16>, JsonValue>),
+}
 
 // ===========================================================================
 // 1. Byte-slice equality and set membership (no string interner needed)
@@ -2239,4 +2306,438 @@ pub fn prepare_ledger_flags(
     inputs
 }
 
+// ===========================================================================
+// 7. Ledger field extraction and assembly (v0.12, staged for review)
+//    Verus checks these functions for panic-freedom and termination only
+//    (and `utf16_lossy_bytes` against its own `utf16_lossy_spec`).
+//    Correspondence of `BTreeMap` lookup and extraction to map contents and to
+//    the JSON request is NOT proved.
+// ===========================================================================
+
+pub open spec fn is_high_surrogate(u: u16) -> bool {
+    0xD800 <= u && u <= 0xDBFF
+}
+
+pub open spec fn is_low_surrogate(u: u16) -> bool {
+    0xDC00 <= u && u <= 0xDFFF
+}
+
+pub open spec fn utf8_replacement() -> Seq<u8> {
+    seq![0xEFu8, 0xBFu8, 0xBDu8]
+}
+
+pub open spec fn utf8_of_scalar(c: int) -> Seq<u8> {
+    if c < 0x80 {
+        seq![c as u8]
+    } else if c < 0x800 {
+        seq![(0xC0 + c / 0x40) as u8, (0x80 + c % 0x40) as u8]
+    } else if c < 0x10000 {
+        seq![
+            (0xE0 + c / 0x1000) as u8,
+            (0x80 + (c / 0x40) % 0x40) as u8,
+            (0x80 + c % 0x40) as u8,
+        ]
+    } else {
+        seq![
+            (0xF0 + c / 0x40000) as u8,
+            (0x80 + (c / 0x1000) % 0x40) as u8,
+            (0x80 + (c / 0x40) % 0x40) as u8,
+            (0x80 + c % 0x40) as u8,
+        ]
+    }
+}
+
+pub open spec fn surrogate_pair_scalar(h: u16, l: u16) -> int {
+    0x10000 + ((h as int) - 0xD800) * 0x400 + ((l as int) - 0xDC00)
+}
+
+pub open spec fn utf16_lossy_spec(s: Seq<u16>, i: int) -> Seq<u8>
+    decreases s.len() - i,
+{
+    if i >= s.len() {
+        Seq::empty()
+    } else if is_high_surrogate(s[i]) {
+        if i + 1 < s.len() && is_low_surrogate(s[i + 1]) {
+            utf8_of_scalar(surrogate_pair_scalar(s[i], s[i + 1])) + utf16_lossy_spec(s, i + 2)
+        } else {
+            utf8_replacement() + utf16_lossy_spec(s, i + 1)
+        }
+    } else if is_low_surrogate(s[i]) {
+        utf8_replacement() + utf16_lossy_spec(s, i + 1)
+    } else {
+        utf8_of_scalar(s[i] as int) + utf16_lossy_spec(s, i + 1)
+    }
+}
+
+fn push_utf8_scalar(out: &mut Vec<u8>, c: u32)
+    requires
+        c < 0x110000,
+        !(0xD800 <= c && c <= 0xDFFF),
+    ensures
+        final(out)@ == old(out)@ + utf8_of_scalar(c as int),
+{
+    if c < 0x80 {
+        out.push(c as u8);
+    } else if c < 0x800 {
+        out.push((0xC0 + c / 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    } else if c < 0x10000 {
+        out.push((0xE0 + c / 0x1000) as u8);
+        out.push((0x80 + (c / 0x40) % 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    } else {
+        out.push((0xF0 + c / 0x40000) as u8);
+        out.push((0x80 + (c / 0x1000) % 0x40) as u8);
+        out.push((0x80 + (c / 0x40) % 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    }
+}
+
+/// Lossy UTF-16 code-unit to UTF-8 byte conversion (replaces unpaired surrogates
+/// with U+FFFD = 0xEF 0xBF 0xBD). Checked by Verus for panic-freedom, termination,
+/// and equality to `utf16_lossy_spec`; equivalence to `String::from_utf16_lossy`
+/// is tested, not proved.
+pub fn utf16_lossy_bytes(s: &Vec<u16>) -> (res: Vec<u8>)
+    ensures
+        res@ == utf16_lossy_spec(s@, 0),
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < s.len()
+        invariant
+            i <= s.len(),
+            out@ + utf16_lossy_spec(s@, i as int) == utf16_lossy_spec(s@, 0),
+        decreases s.len() - i,
+    {
+        let u = s[i];
+        if 0xD800 <= u && u <= 0xDBFF {
+            if i + 1 < s.len() && 0xDC00 <= s[i + 1] && s[i + 1] <= 0xDFFF {
+                let l = s[i + 1];
+                let c: u32 = 0x10000 + (((u as u32) - 0xD800) * 0x400) + ((l as u32) - 0xDC00);
+                assert(c as int == surrogate_pair_scalar(u, l)) by (bit_vector)
+                    requires
+                        0xD800 <= u && u <= 0xDBFF,
+                        0xDC00 <= l && l <= 0xDFFF,
+                        c == 0x10000 + (((u as u32) - 0xD800) * 0x400) + ((l as u32) - 0xDC00),
+                ;
+                push_utf8_scalar(&mut out, c);
+                i = i + 2;
+            } else {
+                out.push(0xEF);
+                out.push(0xBF);
+                out.push(0xBD);
+                i = i + 1;
+            }
+        } else if 0xDC00 <= u && u <= 0xDFFF {
+            out.push(0xEF);
+            out.push(0xBF);
+            out.push(0xBD);
+            i = i + 1;
+        } else {
+            push_utf8_scalar(&mut out, u as u32);
+            i = i + 1;
+        }
+    }
+    out
+}
+
+fn clone_u8_vec(s: &Vec<u8>) -> (res: Vec<u8>) {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < s.len()
+        invariant
+            i <= s.len(),
+        decreases s.len() - i,
+    {
+        out.push(s[i]);
+        i = i + 1;
+    }
+    out
+}
+
+fn clone_u16_vec(s: &Vec<u16>) -> (res: Vec<u16>) {
+    let mut out: Vec<u16> = Vec::new();
+    let mut i: usize = 0;
+    while i < s.len()
+        invariant
+            i <= s.len(),
+        decreases s.len() - i,
+    {
+        out.push(s[i]);
+        i = i + 1;
+    }
+    out
+}
+
+fn string_bytes(s: &String) -> (res: Vec<u8>) {
+    let b = s.as_str().as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < b.len()
+        invariant
+            i <= b.len(),
+        decreases b.len() - i,
+    {
+        out.push(b[i]);
+        i = i + 1;
+    }
+    out
+}
+
+fn ascii_key_u16(k: &Vec<u8>) -> (res: Vec<u16>) {
+    let mut out: Vec<u16> = Vec::new();
+    let mut i: usize = 0;
+    while i < k.len()
+        invariant
+            i <= k.len(),
+        decreases k.len() - i,
+    {
+        out.push(k[i] as u16);
+        i = i + 1;
+    }
+    out
+}
+
+fn ledger_field_key(n: u8) -> (res: Vec<u8>) {
+    let mut v: Vec<u8> = Vec::new();
+    if n == 0 {
+        v.push(b's'); v.push(b'e'); v.push(b'q');
+    } else if n == 1 {
+        v.push(b't'); v.push(b'x'); v.push(b'_'); v.push(b'i'); v.push(b'd');
+    } else if n == 2 {
+        v.push(b'k'); v.push(b'i'); v.push(b'n'); v.push(b'd');
+    } else if n == 3 {
+        v.push(b'a'); v.push(b'g'); v.push(b'e'); v.push(b'n'); v.push(b't');
+        v.push(b'_'); v.push(b'i'); v.push(b'd');
+    } else if n == 4 {
+        v.push(b'a'); v.push(b'c'); v.push(b't'); v.push(b'i'); v.push(b'o'); v.push(b'n');
+    } else if n == 5 {
+        v.push(b'p'); v.push(b'r'); v.push(b'o'); v.push(b'o'); v.push(b'f');
+        v.push(b'_'); v.push(b'd'); v.push(b'i'); v.push(b'g'); v.push(b'e');
+        v.push(b's'); v.push(b't');
+    } else if n == 6 {
+        v.push(b's'); v.push(b't'); v.push(b'a'); v.push(b't'); v.push(b'e');
+        v.push(b'_'); v.push(b'b'); v.push(b'e'); v.push(b'f'); v.push(b'o');
+        v.push(b'r'); v.push(b'e');
+    } else if n == 7 {
+        v.push(b's'); v.push(b't'); v.push(b'a'); v.push(b't'); v.push(b'e');
+        v.push(b'_'); v.push(b'a'); v.push(b'f'); v.push(b't'); v.push(b'e');
+        v.push(b'r');
+    } else if n == 8 {
+        v.push(b'c'); v.push(b'o'); v.push(b'u'); v.push(b'n'); v.push(b't');
+        v.push(b'e'); v.push(b'r'); v.push(b'f'); v.push(b'a'); v.push(b'c');
+        v.push(b't'); v.push(b'u'); v.push(b'a'); v.push(b'l');
+    } else if n == 9 {
+        v.push(b'd'); v.push(b'e'); v.push(b't'); v.push(b'a'); v.push(b'i'); v.push(b'l');
+    } else if n == 10 {
+        v.push(b'p'); v.push(b'a'); v.push(b'r'); v.push(b'e'); v.push(b'n');
+        v.push(b't'); v.push(b'_'); v.push(b'h'); v.push(b'a'); v.push(b's');
+        v.push(b'h');
+    } else if n == 11 {
+        v.push(b'e'); v.push(b'n'); v.push(b't'); v.push(b'r'); v.push(b'y');
+        v.push(b'_'); v.push(b'h'); v.push(b'a'); v.push(b's'); v.push(b'h');
+    } else if n == 12 {
+        v.push(b's'); v.push(b'i'); v.push(b'g'); v.push(b'n'); v.push(b'a');
+        v.push(b't'); v.push(b'u'); v.push(b'r'); v.push(b'e');
+    }
+    v
+}
+
+fn lookup_ascii<'a>(o: &'a BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: Option<&'a JsonValue>) {
+    let ku = ascii_key_u16(k);
+    o.get(&ku)
+}
+
+fn present_ascii(o: &BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: bool) {
+    lookup_ascii(o, k).is_some()
+}
+
+fn lossy_str_ascii(o: &BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: Vec<u8>) {
+    match lookup_ascii(o, k) {
+        Some(JsonValue::Str(s)) => utf16_lossy_bytes(s),
+        _ => Vec::new(),
+    }
+}
+
+fn u16_str_ascii(o: &BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: Option<Vec<u16>>) {
+    match lookup_ascii(o, k) {
+        Some(JsonValue::Str(s)) => Some(clone_u16_vec(s)),
+        _ => None,
+    }
+}
+
+pub struct LedgerExtracted {
+    pub is_object: bool,
+    pub seq_digits: Option<Vec<u8>>,
+    pub parent_hash: Option<Vec<u16>>,
+    pub entry_hash_units: Option<Vec<u16>>,
+    pub stored_entry_hash_lossy: Vec<u8>,
+    pub stored_signature_lossy: Vec<u8>,
+    pub present: [bool; 11],
+}
+
+pub struct LedgerCryptoInputs {
+    pub recomputed_hash: Vec<u8>,
+    pub expected_signature: Option<Vec<u8>>,
+}
+
+/// Extract typed ledger fields from a parsed `JsonValue`.
+/// Checked by Verus for panic-freedom and termination only.
+pub fn extract_ledger_entry(e: &JsonValue) -> (res: LedgerExtracted) {
+    match e {
+        JsonValue::Object(o) => {
+            let seq_key = ledger_field_key(0);
+            let seq_digits = match lookup_ascii(o, &seq_key) {
+                Some(JsonValue::Int(s)) => Some(string_bytes(s)),
+                _ => None,
+            };
+            let present = [
+                present_ascii(o, &seq_key),
+                present_ascii(o, &ledger_field_key(1)),
+                present_ascii(o, &ledger_field_key(2)),
+                present_ascii(o, &ledger_field_key(3)),
+                present_ascii(o, &ledger_field_key(4)),
+                present_ascii(o, &ledger_field_key(5)),
+                present_ascii(o, &ledger_field_key(6)),
+                present_ascii(o, &ledger_field_key(7)),
+                present_ascii(o, &ledger_field_key(8)),
+                present_ascii(o, &ledger_field_key(9)),
+                present_ascii(o, &ledger_field_key(10)),
+            ];
+            LedgerExtracted {
+                is_object: true,
+                seq_digits,
+                parent_hash: u16_str_ascii(o, &ledger_field_key(10)),
+                entry_hash_units: u16_str_ascii(o, &ledger_field_key(11)),
+                stored_entry_hash_lossy: lossy_str_ascii(o, &ledger_field_key(11)),
+                stored_signature_lossy: lossy_str_ascii(o, &ledger_field_key(12)),
+                present,
+            }
+        }
+        _ => LedgerExtracted {
+            is_object: false,
+            seq_digits: None,
+            parent_hash: None,
+            entry_hash_units: None,
+            stored_entry_hash_lossy: Vec::new(),
+            stored_signature_lossy: Vec::new(),
+            present: [false; 11],
+        },
+    }
+}
+
+/// Extract typed ledger fields for every entry in `entries`.
+/// Checked by Verus for panic-freedom and termination (and output length == input length).
+pub fn extract_ledger_entries(entries: &Vec<JsonValue>) -> (res: Vec<LedgerExtracted>)
+    ensures
+        res@.len() == entries@.len(),
+{
+    let mut out: Vec<LedgerExtracted> = Vec::new();
+    let mut i: usize = 0;
+    while i < entries.len()
+        invariant
+            i <= entries.len(),
+            out@.len() == i as int,
+        decreases entries.len() - i,
+    {
+        out.push(extract_ledger_entry(&entries[i]));
+        i = i + 1;
+    }
+    out
+}
+
+/// Combine extracted ledger fields with adapter-computed crypto inputs into
+/// `LedgerRawEntry` values for `prepare_ledger_flags`.
+/// Checked by Verus for panic-freedom and termination (and output length == input length).
+pub fn assemble_ledger_raw(
+    ex: &Vec<LedgerExtracted>,
+    crypto: &Vec<LedgerCryptoInputs>,
+) -> (res: Vec<LedgerRawEntry>)
+    requires
+        ex@.len() == crypto@.len(),
+    ensures
+        res@.len() == ex@.len(),
+{
+    let mut out: Vec<LedgerRawEntry> = Vec::new();
+    let mut i: usize = 0;
+    while i < ex.len()
+        invariant
+            i <= ex.len(),
+            out@.len() == i as int,
+            ex@.len() == crypto@.len(),
+        decreases ex.len() - i,
+    {
+        let e = &ex[i];
+        let c = &crypto[i];
+        out.push(LedgerRawEntry {
+            is_object: e.is_object,
+            seq_digits: match &e.seq_digits {
+                Some(s) => Some(clone_u8_vec(s)),
+                None => None,
+            },
+            parent_hash: match &e.parent_hash {
+                Some(s) => Some(clone_u16_vec(s)),
+                None => None,
+            },
+            entry_hash_units: match &e.entry_hash_units {
+                Some(s) => Some(clone_u16_vec(s)),
+                None => None,
+            },
+            stored_entry_hash_lossy: clone_u8_vec(&e.stored_entry_hash_lossy),
+            stored_signature_lossy: clone_u8_vec(&e.stored_signature_lossy),
+            recomputed_hash: clone_u8_vec(&c.recomputed_hash),
+            expected_signature: match &c.expected_signature {
+                Some(s) => Some(clone_u8_vec(s)),
+                None => None,
+            },
+            present: e.present,
+        });
+        i = i + 1;
+    }
+    out
+}
+
 } // verus!
+
+impl Clone for JsonValue {
+    fn clone(&self) -> JsonValue {
+        match self {
+            JsonValue::Null => JsonValue::Null,
+            JsonValue::Bool(b) => JsonValue::Bool(*b),
+            JsonValue::Int(s) => JsonValue::Int(s.clone()),
+            JsonValue::Float(f) => JsonValue::Float(*f),
+            JsonValue::Str(s) => JsonValue::Str(s.clone()),
+            JsonValue::Array(a) => JsonValue::Array(a.clone()),
+            JsonValue::Object(o) => JsonValue::Object(o.clone()),
+        }
+    }
+}
+
+impl std::fmt::Debug for JsonValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            JsonValue::Null => f.write_str("Null"),
+            JsonValue::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
+            JsonValue::Int(s) => f.debug_tuple("Int").field(s).finish(),
+            JsonValue::Float(x) => f.debug_tuple("Float").field(x).finish(),
+            JsonValue::Str(s) => f.debug_tuple("Str").field(s).finish(),
+            JsonValue::Array(a) => f.debug_tuple("Array").field(a).finish(),
+            JsonValue::Object(o) => f.debug_tuple("Object").field(o).finish(),
+        }
+    }
+}
+
+impl PartialEq for JsonValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (JsonValue::Null, JsonValue::Null) => true,
+            (JsonValue::Bool(a), JsonValue::Bool(b)) => a == b,
+            (JsonValue::Int(a), JsonValue::Int(b)) => a == b,
+            (JsonValue::Float(a), JsonValue::Float(b)) => a.to_bits() == b.to_bits(),
+            (JsonValue::Str(a), JsonValue::Str(b)) => a == b,
+            (JsonValue::Array(a), JsonValue::Array(b)) => a == b,
+            (JsonValue::Object(a), JsonValue::Object(b)) => a == b,
+            _ => false,
+        }
+    }
+}

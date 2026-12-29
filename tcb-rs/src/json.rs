@@ -24,34 +24,9 @@ pub struct Decimal {
     pub exp: i64,
 }
 
-#[derive(Clone, Debug)]
-pub enum JsonValue {
-    Null,
-    Bool(bool),
-    /// Integer literal, normalized (no leading zeros, `-0` -> `0`). Arbitrary precision.
-    Int(String),
-    /// Non-integer number literal (contained `.` or exponent), evaluated as IEEE-754 double
-    /// exactly as Python's `json.loads` does.
-    Float(f64),
-    Str(Vec<u16>),
-    Array(Vec<JsonValue>),
-    Object(BTreeMap<Vec<u16>, JsonValue>),
-}
-
-impl PartialEq for JsonValue {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (JsonValue::Null, JsonValue::Null) => true,
-            (JsonValue::Bool(a), JsonValue::Bool(b)) => a == b,
-            (JsonValue::Int(a), JsonValue::Int(b)) => a == b,
-            (JsonValue::Float(a), JsonValue::Float(b)) => a.to_bits() == b.to_bits(),
-            (JsonValue::Str(a), JsonValue::Str(b)) => a == b,
-            (JsonValue::Array(a), JsonValue::Array(b)) => a == b,
-            (JsonValue::Object(a), JsonValue::Object(b)) => a == b,
-            _ => false,
-        }
-    }
-}
+// JsonValue is defined inside `decision_core.rs` (within `verus!`) and re-exported here.
+// The JSON parser and canonical serializer in this file remain unchecked by Verus.
+pub use crate::decision_core::JsonValue;
 
 // ---------------------------------------------------------------------------
 // UTF-16 helpers

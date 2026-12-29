@@ -1116,4 +1116,122 @@ mod tests {
         assert!(!pol_direct.ok());
         assert!(pol_direct.errors.iter().any(|e| e == "stock_policy scope contains an unpaired surrogate"));
     }
+
+    // ---------------- v0.12 ledger extraction & lossy conversion ----------------
+
+    #[test]
+    fn ledger_extract_seq_digits_negative_large_and_non_int() {
+        use crate::decision_core::extract_ledger_entry;
+
+        // Negative integer seq
+        let neg = p(r#"{"seq": -7}"#);
+        let ex_neg = extract_ledger_entry(&neg);
+        assert!(ex_neg.is_object);
+        assert_eq!(ex_neg.seq_digits, Some(b"-7".to_vec()));
+        assert!(ex_neg.present[0]);
+
+        // Arbitrary-precision large integer seq
+        let big = p(r#"{"seq": 123456789012345678901234567890}"#);
+        let ex_big = extract_ledger_entry(&big);
+        assert_eq!(
+            ex_big.seq_digits,
+            Some(b"123456789012345678901234567890".to_vec())
+        );
+
+        // Normalized -0 -> 0 (parser normalizes Int)
+        let neg_zero = p(r#"{"seq": -0}"#);
+        assert_eq!(extract_ledger_entry(&neg_zero).seq_digits, Some(b"0".to_vec()));
+
+        // Non-Int seq variants (float, string, bool, null, missing) -> None
+        for raw in [
+            r#"{"seq": 0.0}"#,
+            r#"{"seq": "0"}"#,
+            r#"{"seq": true}"#,
+            r#"{"seq": null}"#,
+            r#"{}"#,
+        ] {
+            let ex = extract_ledger_entry(&p(raw));
+            assert!(ex.is_object);
+            assert_eq!(ex.seq_digits, None, "input {}", raw);
+        }
+
+        // Non-object entry
+        let non_obj = extract_ledger_entry(&p(r#"[1, 2, 3]"#));
+        assert!(!non_obj.is_object);
+        assert_eq!(non_obj.seq_digits, None);
+        assert_eq!(non_obj.present, [false; 11]);
+    }
+
+    #[test]
+    fn ledger_extract_non_string_hashes_and_presence_bits() {
+        use crate::decision_core::extract_ledger_entry;
+
+        // Non-string parent_hash, entry_hash, signature
+        let v = p(r#"{"seq": 0, "parent_hash": 123, "entry_hash": null, "signature": true}"#);
+        let ex = extract_ledger_entry(&v);
+        assert!(ex.is_object);
+        assert_eq!(ex.parent_hash, None);
+        assert_eq!(ex.entry_hash_units, None);
+        assert!(ex.stored_entry_hash_lossy.is_empty());
+        assert!(ex.stored_signature_lossy.is_empty());
+        // seq (0) and parent_hash (10) are present; others absent
+        assert!(ex.present[0]);
+        assert!(ex.present[10]);
+        for idx in 1..10 {
+            assert!(!ex.present[idx], "field index {}", idx);
+        }
+    }
+
+    #[test]
+    fn utf16_lossy_bytes_handles_surrogates_and_matches_std() {
+        use crate::decision_core::utf16_lossy_bytes;
+
+        let cases: Vec<Vec<u16>> = vec![
+            vec![],
+            vec![0x0041, 0x007F, 0x0080, 0x07FF, 0x0800, 0xFFFF],
+            // Valid surrogate pair: U+1F600 (😀) = D83D DE00
+            vec![0xD83D, 0xDE00],
+            // Lone high surrogate at end, lone high followed by BMP, lone high followed by high
+            vec![0xD800],
+            vec![0xD800, 0x0041],
+            vec![0xD800, 0xD83D, 0xDE00],
+            // Lone low surrogate at start, middle, end
+            vec![0xDC00],
+            vec![0x0041, 0xDFFF, 0x0042],
+            // Reversed pair (low then high)
+            vec![0xDC00, 0xD800],
+            // Boundary values around surrogate range
+            vec![0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000],
+        ];
+        for c in &cases {
+            let ours = utf16_lossy_bytes(c);
+            let stdb = String::from_utf16_lossy(c).into_bytes();
+            assert_eq!(ours, stdb, "mismatch for {:04X?}", c);
+        }
+    }
+
+    #[test]
+    fn ledger_extract_duplicate_key_last_wins_and_json_value_traits() {
+        use crate::decision_core::extract_ledger_entry;
+
+        // Duplicate keys in JSON object: json.rs BTreeMap::insert is last-wins
+        let dup = p(r#"{"seq": 99, "seq": 0, "entry_hash": "first", "entry_hash": "second\ud800"}"#);
+        let ex = extract_ledger_entry(&dup);
+        assert_eq!(ex.seq_digits, Some(b"0".to_vec()));
+        assert_eq!(ex.entry_hash_units, Some(vec![b's' as u16, b'e' as u16, b'c' as u16, b'o' as u16, b'n' as u16, b'd' as u16, 0xD800]));
+        assert_eq!(
+            ex.stored_entry_hash_lossy,
+            "second�".as_bytes().to_vec()
+        );
+
+        // Manual Clone, Debug, PartialEq on JsonValue
+        let cloned = dup.clone();
+        assert_eq!(dup, cloned);
+        let dbg = format!("{:?}", p(r#"{"a": [null, true, 1, 1.5, "x"]}"#));
+        assert!(dbg.starts_with("Object("));
+        assert!(dbg.contains("Null"));
+        assert!(dbg.contains("Bool(true)"));
+        assert!(dbg.contains(r#"Int("1")"#));
+        assert!(dbg.contains("Float(1.5)"));
+    }
 }

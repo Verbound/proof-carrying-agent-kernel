@@ -11,10 +11,10 @@
 
 use crate::crypto::{ct_eq, hmac_sha256_hex, sha256_hex};
 use crate::decision_core::{
-    decide_action_proof, decide_capability_chain, decide_ledger_chain, decide_policy_lineage,
-    prepare_ledger_flags, ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput, ExtDec,
-    FiniteDec, LedgerRawEntry, LedgerReason, LineageReason, PolicyAnchorInput, PolicyViewInput,
-    ProofReason, RefinementError,
+    assemble_ledger_raw, decide_action_proof, decide_capability_chain, decide_ledger_chain,
+    decide_policy_lineage, extract_ledger_entries, prepare_ledger_flags, ActionPrivEntry,
+    ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec, LedgerCryptoInputs,
+    LedgerReason, LineageReason, PolicyAnchorInput, PolicyViewInput, ProofReason, RefinementError,
 };
 use crate::json::{
     cmp_code_points, display_from_u16_le_bytes, has_unpaired_surrogate, str_from_u16, u16_from_str,
@@ -540,65 +540,37 @@ fn seq_string(o: &Obj) -> Option<String> {
 
 pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) -> Verdict {
     let genesis = u16_from_str(GENESIS_HASH);
-    let mut raw_entries: Vec<LedgerRawEntry> = Vec::with_capacity(entries.len());
-    let mut seqs: Vec<Option<String>> = Vec::with_capacity(entries.len());
+    let entries_vec: Vec<JsonValue> = entries.to_vec();
+    let extracted = extract_ledger_entries(&entries_vec);
+    let mut crypto_inputs: Vec<LedgerCryptoInputs> = Vec::with_capacity(entries_vec.len());
 
-    for e in entries {
-        let o = match e.as_object() {
-            Some(o) => o,
-            None => {
-                seqs.push(None);
-                raw_entries.push(LedgerRawEntry {
-                    is_object: false,
-                    seq_digits: None,
-                    parent_hash: None,
-                    entry_hash_units: None,
-                    stored_entry_hash_lossy: Vec::new(),
-                    stored_signature_lossy: Vec::new(),
-                    recomputed_hash: Vec::new(),
-                    expected_signature: None,
-                    present: [false; 11],
-                });
-                continue;
-            }
+    for (e, ex) in entries_vec.iter().zip(extracted.iter()) {
+        if !ex.is_object {
+            crypto_inputs.push(LedgerCryptoInputs {
+                recomputed_hash: Vec::new(),
+                expected_signature: None,
+            });
+            continue;
+        }
+        let recomputed_hash = match e {
+            JsonValue::Object(o) => ledger_entry_hash(o).into_bytes(),
+            _ => Vec::new(),
         };
-
-        let seq = seq_string(o);
-        let recomputed = ledger_entry_hash(o);
-        let stored = get_str(o, "entry_hash").unwrap_or_default();
-        let sig = get_str(o, "signature").unwrap_or_default();
-        let expected_signature = match (signing_key, &seq) {
-            (Some(key), Some(s)) => Some(ledger_signature(key, s, &stored).into_bytes()),
+        let expected_signature = match (signing_key, &ex.seq_digits) {
+            (Some(key), Some(seq_bytes)) => {
+                let seq_str = String::from_utf8_lossy(seq_bytes);
+                let stored_str = String::from_utf8_lossy(&ex.stored_entry_hash_lossy);
+                Some(ledger_signature(key, &seq_str, &stored_str).into_bytes())
+            }
             _ => None,
         };
-        let present = [
-            get(o, "seq").is_some(),
-            get(o, "tx_id").is_some(),
-            get(o, "kind").is_some(),
-            get(o, "agent_id").is_some(),
-            get(o, "action").is_some(),
-            get(o, "proof_digest").is_some(),
-            get(o, "state_before").is_some(),
-            get(o, "state_after").is_some(),
-            get(o, "counterfactual").is_some(),
-            get(o, "detail").is_some(),
-            get(o, "parent_hash").is_some(),
-        ];
-
-        raw_entries.push(LedgerRawEntry {
-            is_object: true,
-            seq_digits: seq.as_ref().map(|s| s.as_bytes().to_vec()),
-            parent_hash: get_u16(o, "parent_hash").map(|s| s.to_vec()),
-            entry_hash_units: get_u16(o, "entry_hash").map(|s| s.to_vec()),
-            stored_entry_hash_lossy: stored.into_bytes(),
-            stored_signature_lossy: sig.into_bytes(),
-            recomputed_hash: recomputed.into_bytes(),
+        crypto_inputs.push(LedgerCryptoInputs {
+            recomputed_hash,
             expected_signature,
-            present,
         });
-        seqs.push(seq);
     }
 
+    let raw_entries = assemble_ledger_raw(&extracted, &crypto_inputs);
     let inputs = prepare_ledger_flags(&raw_entries, &genesis, signing_key.is_some());
     let reasons = decide_ledger_chain(&inputs, signing_key.is_some());
     let mut vd = Verdict::default();
@@ -608,11 +580,17 @@ pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) ->
                 "signing key not provided; ledger HMAC signatures cannot be checked".to_string()
             }
             LedgerReason::NotObject { idx } => format!("entry {}: not an object", idx),
-            LedgerReason::SeqOutOfOrder { idx } => format!(
-                "entry {}: sequence number {} out of order (deletion or reorder)",
-                idx,
-                seqs[idx].as_deref().unwrap_or("")
-            ),
+            LedgerReason::SeqOutOfOrder { idx } => {
+                let seq_text = extracted[idx]
+                    .seq_digits
+                    .as_ref()
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .unwrap_or_default();
+                format!(
+                    "entry {}: sequence number {} out of order (deletion or reorder)",
+                    idx, seq_text
+                )
+            }
             LedgerReason::SeqMissingOrNonInteger { idx } => {
                 format!("entry {}: missing or non-integer seq", idx)
             }
