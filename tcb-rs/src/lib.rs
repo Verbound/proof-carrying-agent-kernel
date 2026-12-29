@@ -1117,7 +1117,7 @@ mod tests {
         assert!(pol_direct.errors.iter().any(|e| e == "stock_policy scope contains an unpaired surrogate"));
     }
 
-    // ---------------- v0.12 ledger extraction & lossy conversion ----------------
+    // ---------------- v0.12 (staged for review) ledger extraction & lossy conversion ----------------
 
     #[test]
     fn ledger_extract_seq_digits_negative_large_and_non_int() {
