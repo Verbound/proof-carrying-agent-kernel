@@ -80,6 +80,39 @@ pub fn bytes_eq(a: &Vec<u8>, b: &Vec<u8>) -> (res: bool)
     true
 }
 
+// In source, returns early only when the lengths differ. For equal lengths the
+// loop visits every index and does not branch on byte contents. This source-level
+// property is not checked by Verus, and Verus does not check binary timing.
+pub fn bytes_eq_no_early_exit(a: &Vec<u8>, b: &Vec<u8>) -> (res: bool)
+    ensures
+        res <==> (a@ == b@),
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut acc: u8 = 0;
+    let mut i: usize = 0;
+    while i < a.len()
+        invariant
+            0 <= i <= a.len(),
+            a.len() == b.len(),
+            (acc == 0) <==> (forall|k: int| 0 <= k < i ==> a@[k] == b@[k]),
+        decreases a.len() - i,
+    {
+        let x = a[i];
+        let y = b[i];
+        let d = x ^ y;
+        let next = acc | d;
+        assert((x ^ y) == 0u8 <==> x == y) by (bit_vector);
+        assert((acc | d) == 0u8 <==> (acc == 0u8 && d == 0u8)) by (bit_vector);
+        assert((next == 0) <==> (forall|k: int| 0 <= k < i + 1 ==> a@[k] == b@[k]));
+        acc = next;
+        i = i + 1;
+    }
+    assert((acc == 0) <==> (a@ =~= b@));
+    acc == 0
+}
+
 pub fn bytes_in_list(target: &Vec<u8>, list: &Vec<Vec<u8>>) -> (res: bool)
     ensures
         res <==> seq_contains_bytes(list@, target@),
@@ -2169,10 +2202,10 @@ pub fn prepare_ledger_flags(
             Some(p) => u16_eq(p, &parent),
             None => false,
         };
-        let content_hash_valid = bytes_eq(&e.stored_entry_hash_lossy, &e.recomputed_hash);
+        let content_hash_valid = bytes_eq_no_early_exit(&e.stored_entry_hash_lossy, &e.recomputed_hash);
         let signature_valid = if signing_key_provided && seq_is_integer {
             match &e.expected_signature {
-                Some(exp) => bytes_eq(&e.stored_signature_lossy, exp),
+                Some(exp) => bytes_eq_no_early_exit(&e.stored_signature_lossy, exp),
                 None => false,
             }
         } else {

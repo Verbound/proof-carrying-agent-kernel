@@ -106,6 +106,22 @@ mod tests {
         assert_eq!(hex_decode("zz"), None);
     }
 
+    #[test]
+    fn bytes_eq_no_early_exit_basic() {
+        use crate::decision_core::bytes_eq_no_early_exit as eq;
+        let v = |b: &[u8]| b.to_vec();
+        assert!(eq(&v(b"abc"), &v(b"abc")));
+        assert!(eq(&v(&[0, 128, 255]), &v(&[0, 128, 255])));
+        assert!(!eq(&v(b"xbc"), &v(b"abc")));
+        assert!(!eq(&v(b"abx"), &v(b"abc")));
+        assert!(!eq(&v(b"xbx"), &v(b"abc")));
+        assert!(!eq(&v(b"ab"), &v(b"abc")));
+        assert!(!eq(&v(b"abc"), &v(b"ab")));
+        assert!(eq(&v(b""), &v(b"")));
+        assert!(!eq(&v(b""), &v(b"a")));
+        assert!(!eq(&v(b"a"), &v(b"")));
+    }
+
     // ---------------- json ----------------
 
     #[test]
