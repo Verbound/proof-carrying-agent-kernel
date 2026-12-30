@@ -57,11 +57,13 @@
 //!   correspondence is to `utf16_lossy_spec` of the map values, not a lossless read; lossy
 //!   conversion can map different inputs to the same bytes. Whole-file Verus run:
 //!   140 verified, 0 errors.
-//! * These postconditions are conditional. They hold only if every `JsonValue::Object` map
-//!   produced by the unchecked parser satisfies `vstd`'s `BTreeMap` well-formedness invariant
-//!   (`btree_map_inv`). No checked code establishes this condition: the only caller,
-//!   `verify_ledger_chain` in unchecked `verifier.rs`, does not prove it, so it is a trusted
-//!   assumption.
+//! * These postconditions are conditional. They hold only if every ledger entry's top-level
+//!   `JsonValue::Object` map produced by the unchecked parser satisfies `vstd`'s `BTreeMap`
+//!   well-formedness invariant (`btree_map_inv`). The assembly postcondition also requires
+//!   equal-length extracted and crypto inputs; `verify_ledger_chain` builds one crypto input
+//!   per entry, which is not checked (pre-existing, not new in v0.13). No checked code
+//!   establishes these conditions: the only caller, `verify_ledger_chain` in unchecked
+//!   `verifier.rs`, does not prove them, so they are trusted assumptions.
 //! * If a request object repeats a key, the unchecked parser keeps the last value. The
 //!   postconditions describe that collapsed map, not the request text, and say nothing about
 //!   which duplicate a request carried.
@@ -74,7 +76,7 @@
 //!   Agreement with `std`'s `Vec<u16>::cmp` is not proved inside Verus (`vstd` has no
 //!   `OrdSpecImpl` for `Vec<u16>`); it is tested on 672,400 exhaustive ordered pairs plus
 //!   1,000,000 randomized pairs (1,672,400 pairs, 0 mismatches) and on 100 ordering-targeted
-//!   JSON objects against v0.12.0 (0 diffs).
+//!   JSON objects against v0.12.0 (0 diffs), across nine categories: empty key (10), prefix keys (12), keys differing only in the last code unit (12), code units `>0x7F` and `>0x7FF` (12), lone and paired surrogates as `\uD800`-style escapes (14), keys whose UTF-8 byte order differs from UTF-16 order such as `U+FF61` vs a surrogate pair (12), duplicate keys (12), nested objects (10), and 35-key permutations (6).
 //! * `verify_ledger_chain` makes separate calls, in order: `extract_ledger_entries` (once) → crypto
 //!   inputs (`ledger_entry_hash`, `ledger_signature`) → `assemble_ledger_raw` →
 //!   `prepare_ledger_flags` → `decide_ledger_chain`. `ledger_entry_hash` still reads the eleven
