@@ -1,4 +1,4 @@
-//! Verbound v0.13 (staged for review) — Verus-checked Rust decision core.
+//! Verbound v0.13.0 — Verus-checked Rust decision core.
 //!
 //! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
@@ -7,7 +7,7 @@
 //! 4. `decide_policy_lineage`
 //! 5. `decide_ledger_chain`
 //! 6. `prepare_ledger_flags`
-//! 7. Ledger field extraction, assembly, and object key ordering (v0.12.0 + v0.13 (staged for review)):
+//! 7. Ledger field extraction, assembly, and object key ordering (v0.12.0 + v0.13.0):
 //!    `JsonKey` (`PartialEq`, `Eq`, `PartialOrd`, `Ord`), `utf16_lossy_bytes`, `lookup_ascii`,
 //!    `present_ascii`, `lossy_str_ascii`, `u16_str_ascii`, `extract_ledger_entry`,
 //!    `extract_ledger_entries`, and `assemble_ledger_raw` (with `JsonKey` and `JsonValue`
@@ -74,9 +74,9 @@
 //! * `JsonKey::cmp` is proved inside `verus!` to equal the lexicographic specification
 //!   `seq_u16_lex_lt` over `Seq<u16>` (first differing unit decides; shorter prefix sorts first).
 //!   Agreement with `std`'s `Vec<u16>::cmp` is not proved inside Verus (`vstd` has no
-//!   `OrdSpecImpl` for `Vec<u16>`); it is tested on 672,400 exhaustive ordered pairs plus
-//!   1,000,000 randomized pairs (1,672,400 pairs, 0 mismatches) and on 100 ordering-targeted
-//!   JSON objects against v0.12.0 (0 diffs), across nine categories: empty key (10), prefix keys (12), keys differing only in the last code unit (12), code units `>0x7F` and `>0x7FF` (12), lone and paired surrogates as `\uD800`-style escapes (14), keys whose UTF-8 byte order differs from UTF-16 order such as `U+FF61` vs a surrogate pair (12), duplicate keys (12), nested objects (10), and 35-key permutations (6).
+//!   `OrdSpecImpl` for `Vec<u16>`); it is tested on 1,672,400 code-unit sequence pairs (exhaustive length 0–3 over nine boundary
+//!   code units, plus 1,000,000 randomized; 0 mismatches), and on 100 ordering-targeted
+//!   JSON objects compared against v0.12.0 across nine categories (0 diffs): empty key (10), prefix keys (12), keys differing only in the last code unit (12), code units `>0x7F` and `>0x7FF` (12), lone and paired surrogates as `\uD800`-style escapes (14), keys whose UTF-8 byte order differs from UTF-16 order such as `U+FF61` vs a surrogate pair (12), duplicate keys (12), nested objects (10), and 35-key permutations (6).
 //! * `verify_ledger_chain` makes separate calls, in order: `extract_ledger_entries` (once) → crypto
 //!   inputs (`ledger_entry_hash`, `ledger_signature`) → `assemble_ledger_raw` →
 //!   `prepare_ledger_flags` → `decide_ledger_chain`. `ledger_entry_hash` still reads the eleven
