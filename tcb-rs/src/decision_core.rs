@@ -1,4 +1,4 @@
-//! Verbound v0.12.0 — Verus-checked Rust decision core.
+//! Verbound v0.13 (staged for review) — Verus-checked Rust decision core.
 //!
 //! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`
@@ -7,9 +7,10 @@
 //! 4. `decide_policy_lineage`
 //! 5. `decide_ledger_chain`
 //! 6. `prepare_ledger_flags`
-//! 7. Ledger field extraction and assembly (v0.12.0):
-//!    `utf16_lossy_bytes`, `extract_ledger_entry`, `extract_ledger_entries`,
-//!    and `assemble_ledger_raw` (with `JsonValue`
+//! 7. Ledger field extraction, assembly, and object key ordering (v0.12.0 + v0.13 (staged for review)):
+//!    `JsonKey` (`PartialEq`, `Eq`, `PartialOrd`, `Ord`), `utf16_lossy_bytes`, `lookup_ascii`,
+//!    `present_ascii`, `lossy_str_ascii`, `u16_str_ascii`, `extract_ledger_entry`,
+//!    `extract_ledger_entries`, and `assemble_ledger_raw` (with `JsonKey` and `JsonValue`
 //!    defined in this file and re-exported by `json.rs`).
 //!
 //! For the four Layer 1 procedures above, this module is the sole Layer 1
@@ -26,66 +27,82 @@
 //!
 //! Scope, assumptions, and residual trusted base:
 //! * Verus checks this Rust source file (`tcb-rs/src/decision_core.rs`):
-//!   zero `admit`, `assume`, or `external_body` in `decision_core.rs`; the check relies on `vstd`'s
-//!   specifications (including `BTreeMap`, `Vec`, and integer operations), which remain trusted.
+//!   zero `admit`, `assume`, `external_body`, or `assume_specification` in `decision_core.rs`,
+//!   and no `vstd` changes. The check relies on `vstd`'s specifications for `BTreeMap`
+//!   (including `btree_map_get_ensures` and `btree_map_inv`), `Vec`, `String`
+//!   (`as_str`/`as_bytes`/`encode_utf8`), integer operations, and `vstd`'s ordering-spec traits
+//!   and laws (`PartialEqSpec`, `PartialOrdSpec`, `OrdSpec`, `PartialEqSpecImpl`,
+//!   `PartialOrdSpecImpl`, `OrdSpecImpl`, `obeys_cmp`, `obeys_cmp_deep_eq`, `obeys_eq`,
+//!   `obeys_cmp_ord`, `obeys_cmp_partial_ord`, `obeys_partial_cmp_spec_properties`, and
+//!   `lemma_ref_obeys_cmp_spec`), all of which remain trusted. The ordering laws
+//!   (`obeys_cmp::<JsonKey>()` and `obeys_cmp_deep_eq::<JsonKey>()`) are proved for `JsonKey`
+//!   inside `verus!` via proved project lemmas (`lemma_seq_u16_cmp_eq`,
+//!   `lemma_seq_u16_cmp_antisym`, `lemma_seq_u16_cmp_trans`, `lemma_json_key_obeys_cmp`, plus
+//!   lexicographic characterization `lemma_seq_u16_cmp_lex_from` and
+//!   `lemma_seq_u16_cmp_lexicographic`).
 //! * For the five decision functions and `prepare_ledger_flags`, Verus checks
 //!   panic-freedom, termination, and one-directional acceptance soundness
 //!   (empty reasons or `None` implies the specification holds; completeness,
 //!   functional correctness, and rejection-reason correspondence are not
 //!   proved).
-//! * Verus checks the Rust source of `tcb-rs/src/decision_core.rs`, including `utf16_lossy_bytes`,
-//!   `extract_ledger_entry`, `extract_ledger_entries`, and `assemble_ledger_raw`, for panic-freedom
-//!   and termination only, relative to the shared `JsonValue` model and `vstd` `BTreeMap`
-//!   specifications; `json.rs` is not proved to implement that model. In addition,
-//!   `utf16_lossy_bytes` returns bytes equal to `utf16_lossy_spec(s@, 0)`, relative to that
-//!   specification (it has no preconditions). Whole-file Verus run: 128 verified, 0 errors.
-//! * One-directional acceptance soundness does NOT apply to the new extraction and assembly
-//!   functions. Correspondence of `BTreeMap` lookup and field extraction to map contents and to the
-//!   JSON request is not proved. Equivalence of `utf16_lossy_bytes` to `String::from_utf16_lossy`
-//!   is tested (270,273,857 cases, 0 mismatches), not proved.
+//! * Verus checks the Rust source of `tcb-rs/src/decision_core.rs`, including `JsonKey`
+//!   (`PartialEq`, `Eq`, `PartialOrd`, `Ord`), `utf16_lossy_bytes`, `lookup_ascii`,
+//!   `present_ascii`, `lossy_str_ascii`, `u16_str_ascii`, `extract_ledger_entry`,
+//!   `extract_ledger_entries`, and `assemble_ledger_raw`, for panic-freedom, termination, and
+//!   view-level correspondence postconditions (`extracted_entry_matches` and
+//!   `assembled_entry_matches`) relating each extracted ledger field to the `JsonValue` map view
+//!   (or its defined missing/wrong-type/non-object default) and each assembled `LedgerRawEntry`
+//!   field to its inputs, relative to the shared `JsonValue` model and `vstd` specifications;
+//!   `json.rs` is not proved to implement that model. For stored `entry_hash` and `signature`,
+//!   correspondence is to `utf16_lossy_spec` of the map values, not a lossless read; lossy
+//!   conversion can map different inputs to the same bytes. Whole-file Verus run:
+//!   140 verified, 0 errors.
+//! * These postconditions are conditional. They hold only if every `JsonValue::Object` map
+//!   produced by the unchecked parser satisfies `vstd`'s `BTreeMap` well-formedness invariant
+//!   (`btree_map_inv`). No checked code establishes this condition: the only caller,
+//!   `verify_ledger_chain` in unchecked `verifier.rs`, does not prove it, so it is a trusted
+//!   assumption.
+//! * If a request object repeats a key, the unchecked parser keeps the last value. The
+//!   postconditions describe that collapsed map, not the request text, and say nothing about
+//!   which duplicate a request carried.
+//! * Correspondence is to the `JsonValue` map view, not to the JSON request text, and is not
+//!   functional correctness. One-directional acceptance soundness does NOT apply to the
+//!   extraction and assembly functions. Equivalence of `utf16_lossy_bytes` to
+//!   `String::from_utf16_lossy` is tested (270,273,857 cases, 0 mismatches), not proved.
+//! * `JsonKey::cmp` is proved inside `verus!` to equal the lexicographic specification
+//!   `seq_u16_lex_lt` over `Seq<u16>` (first differing unit decides; shorter prefix sorts first).
+//!   Agreement with `std`'s `Vec<u16>::cmp` is not proved inside Verus (`vstd` has no
+//!   `OrdSpecImpl` for `Vec<u16>`); it is tested on 672,400 exhaustive ordered pairs plus
+//!   1,000,000 randomized pairs (1,672,400 pairs, 0 mismatches) and on 100 ordering-targeted
+//!   JSON objects against v0.12.0 (0 diffs).
 //! * `verify_ledger_chain` makes separate calls, in order: `extract_ledger_entries` (once) → crypto
 //!   inputs (`ledger_entry_hash`, `ledger_signature`) → `assemble_ledger_raw` →
 //!   `prepare_ledger_flags` → `decide_ledger_chain`. `ledger_entry_hash` still reads the eleven
 //!   body fields itself, separately from the checked extraction; the checked extraction does not
 //!   cover what is hashed.
-//! * `JsonValue` is defined in this checked file, but the parser in `json.rs`
-//!   that builds it remains unchecked; checking `decision_core.rs` does not
-//!   mean `json.rs` is checked. Manually written `Clone`, `Debug`, and
-//!   `PartialEq` for `JsonValue` outside `verus!` remain unchecked.
-//! * Assumptions left outside the check: the parsed `JsonValue` is what
-//!   `json.rs` produced from the request; `utf16_lossy_bytes` matches
-//!   `String::from_utf16_lossy` (tested, not proved); recomputed hash bytes are
-//!   the SHA-256 ledger hash; expected signature bytes are the HMAC ledger
-//!   signature; and lossy UTF-16→UTF-8 reads remain lossy.
-//! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures) and
-//!   adapter-computed inputs are passed in by `verifier.rs`. Checking
-//!   `decision_core.rs` is not a proof of `verify_ledger_chain` in
-//!   `verifier.rs`, ledger hashing, canonical JSON, SHA-256, HMAC, `json.rs`,
-//!   `crypto.rs`, `main.rs`, or the compiled binary.
-//! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter (including the
-//!   remaining ledger adapter) and remaining operations
-//!   (`verify_ed25519_certificate`, `verify_stock_replenishment`,
-//!   `verify_stock_ledger`), `crypto.rs`, `ed25519-dalek`, `main.rs`, `lib.rs`,
-//!   Python kernel and `cryptography`, `rustc`/LLVM/linker, Verus/Z3/`vstd`,
-//!   key storage, SQLite, and the host OS remain in the trusted base.
-//! * The residual trusted base also includes the hand-written `Clone`, `Debug`, and `PartialEq`
-//!   implementations for `JsonValue` (in `decision_core.rs`, outside `verus!`) and the `json.rs`
-//!   re-export of `JsonValue`, all unchecked.
-//! * The `usize::MAX / 4` length guard from the earlier unwired spike was removed:
-//!   `utf16_lossy_bytes` and `lossy_str_ascii` have no such input-length guard, and it was not
-//!   moved into a `requires` clause. Method: removal without a replacement `requires`, relying on
-//!   `vstd`'s `Vec::push` specification, which carries no length-bound precondition. This does not
-//!   prove that inputs longer than `usize::MAX / 4` are unreachable, and it does not prove anything
-//!   about allocation failure or memory limits. The spike returned empty bytes above that length;
-//!   v0.11.1 had no such guard, and neither does v0.12.0.
-//! * No timing claim is made for the moved extraction functions. The v0.11.1 comparison-timing
-//!   limits remain: the ledger comparisons are not proved constant-time, and a length mismatch
-//!   returns early.
+//! * `JsonKey` and `JsonValue` are defined in this checked file, but the parser and canonical
+//!   serializer in `json.rs` remain unchecked; checking `decision_core.rs` does not mean
+//!   `json.rs` is checked. Manually written `Clone` and `Debug` for `JsonKey`, and `Clone`,
+//!   `Debug`, and `PartialEq` for `JsonValue`, outside `verus!`, remain unchecked trusted glue.
+//! * Cryptographic validity (MACs, SHA-256 digests, HMAC signatures, Ed25519) and
+//!   adapter-computed inputs are passed in by `verifier.rs`. Checking `decision_core.rs` is not
+//!   a proof of `verify_ledger_chain` in `verifier.rs`, ledger hashing, canonical JSON, SHA-256,
+//!   HMAC, `json.rs`, `crypto.rs`, `main.rs`, `lib.rs`, or the compiled binary.
+//! * JSON/decimal parsing (`json.rs`), the `verifier.rs` adapter (including the remaining ledger
+//!   adapter) and remaining operations (`verify_ed25519_certificate`,
+//!   `verify_stock_replenishment`, `verify_stock_ledger`), `crypto.rs`, `ed25519-dalek`,
+//!   `main.rs`, `lib.rs`, the hand-written `JsonKey` (`Clone`, `Debug`) and `JsonValue`
+//!   (`Clone`, `Debug`, `PartialEq`) impls outside `verus!`, the `json.rs` re-exports, Python
+//!   kernel and `cryptography`, `rustc`/LLVM/linker, Verus/Z3/`vstd`, key storage, SQLite, and
+//!   the host OS remain in the trusted base.
+//! * No timing claim is made for the extraction, assembly, or comparison functions; a length
+//!   mismatch in `bytes_eq_no_early_exit` returns early.
 
 use vstd::prelude::*;
 
 verus! {
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 // `vstd::std_specs::btree` is only present when Verus runs (with `verus_keep_ghost`);
@@ -93,11 +110,307 @@ use std::collections::BTreeMap;
 // where this ghost-spec module is not exported, so the import is gated accordingly.
 #[cfg(verus_keep_ghost)]
 use vstd::std_specs::btree::*;
+#[cfg(verus_keep_ghost)]
+use vstd::laws_cmp::{obeys_cmp, obeys_cmp_deep_eq};
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::cmp::{PartialEqSpec, PartialOrdSpec, OrdSpec};
+#[cfg(verus_keep_ghost)]
+use vstd::laws_eq::*;
+#[cfg(verus_keep_ghost)]
+use vstd::laws_cmp::*;
+#[cfg(verus_keep_ghost)]
+use vstd::utf8::encode_utf8;
 
 /// Parsed JSON value shared with `json.rs` (which re-exports this type and keeps the
 /// unchecked parser). `Clone`, `Debug`, and `PartialEq` are implemented by hand outside
 /// `verus!` because Verus rejects `#[derive(Clone, Debug)]` on recursive enums inside
 /// `verus!`.
+/// Map key for `JsonValue::Object`. `PartialEq`, `Eq`, `PartialOrd`, and `Ord` are
+/// implemented and proved inside `verus!`. `Clone` and `Debug` are implemented by hand
+/// outside `verus!` (unchecked trusted glue).
+pub struct JsonKey(pub Vec<u16>);
+
+impl View for JsonKey {
+    type V = Seq<u16>;
+    open spec fn view(&self) -> Seq<u16> { self.0@ }
+}
+
+impl DeepView for JsonKey {
+    type V = Seq<u16>;
+    open spec fn deep_view(&self) -> Seq<u16> { self.0@ }
+}
+
+pub open spec fn seq_u16_cmp(a: Seq<u16>, b: Seq<u16>, i: int) -> Ordering
+    decreases a.len() - i,
+{
+    if i < 0 { Ordering::Equal }
+    else if i >= a.len() && i >= b.len() { Ordering::Equal }
+    else if i >= a.len() { Ordering::Less }
+    else if i >= b.len() { Ordering::Greater }
+    else if a[i] < b[i] { Ordering::Less }
+    else if a[i] > b[i] { Ordering::Greater }
+    else { seq_u16_cmp(a, b, i + 1) }
+}
+
+impl PartialEq for JsonKey {
+    fn eq(&self, other: &Self) -> (res: bool)
+        ensures res <==> (self@ == other@),
+    {
+        if self.0.len() != other.0.len() { return false; }
+        let mut i: usize = 0;
+        while i < self.0.len()
+            invariant
+                i <= self.0.len(),
+                self.0.len() == other.0.len(),
+                forall|j: int| 0 <= j < i ==> self.0@[j] == other.0@[j],
+            decreases self.0.len() - i,
+        {
+            if self.0[i] != other.0[i] { return false; }
+            i = i + 1;
+        }
+        assert(self@ =~= other@);
+        true
+    }
+}
+
+impl Eq for JsonKey {}
+
+#[cfg(verus_keep_ghost)]
+impl vstd::std_specs::cmp::PartialEqSpecImpl for JsonKey {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { self@ == other@ }
+}
+
+impl PartialOrd for JsonKey {
+    fn partial_cmp(&self, other: &Self) -> (res: Option<Ordering>)
+        ensures res == Some(seq_u16_cmp(self@, other@, 0)),
+    {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+impl vstd::std_specs::cmp::PartialOrdSpecImpl for JsonKey {
+    open spec fn obeys_partial_cmp_spec() -> bool { true }
+    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> {
+        Some(seq_u16_cmp(self@, other@, 0))
+    }
+}
+
+impl Ord for JsonKey {
+    fn cmp(&self, other: &Self) -> (res: Ordering)
+        ensures res == seq_u16_cmp(self@, other@, 0),
+    {
+        let mut i: usize = 0;
+        while i < self.0.len() && i < other.0.len()
+            invariant
+                i <= self.0.len(),
+                i <= other.0.len(),
+                seq_u16_cmp(self@, other@, i as int) == seq_u16_cmp(self@, other@, 0),
+            decreases self.0.len() - i,
+        {
+            if self.0[i] < other.0[i] { return Ordering::Less; }
+            if self.0[i] > other.0[i] { return Ordering::Greater; }
+            i = i + 1;
+        }
+        if self.0.len() < other.0.len() { Ordering::Less }
+        else if self.0.len() > other.0.len() { Ordering::Greater }
+        else { Ordering::Equal }
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+impl vstd::std_specs::cmp::OrdSpecImpl for JsonKey {
+    open spec fn obeys_cmp_spec() -> bool { true }
+    open spec fn cmp_spec(&self, other: &Self) -> Ordering {
+        seq_u16_cmp(self@, other@, 0)
+    }
+}
+
+proof fn lemma_seq_u16_cmp_eq(a: Seq<u16>, b: Seq<u16>, i: int)
+    requires 0 <= i <= a.len() && 0 <= i <= b.len(),
+    ensures (seq_u16_cmp(a, b, i) is Equal) <==> (a.len() == b.len() && forall|j: int| i <= j < a.len() ==> a[j] == b[j]),
+    decreases (if i <= a.len() { a.len() - i } else { 0 }),
+{
+    if i >= a.len() && i >= b.len() {}
+    else if i >= a.len() || i >= b.len() {}
+    else if a[i] < b[i] || a[i] > b[i] {}
+    else { lemma_seq_u16_cmp_eq(a, b, i + 1); }
+}
+
+proof fn lemma_seq_u16_cmp_antisym(a: Seq<u16>, b: Seq<u16>, i: int)
+    requires 0 <= i,
+    ensures
+        seq_u16_cmp(a, b, i) is Less <==> seq_u16_cmp(b, a, i) is Greater,
+        seq_u16_cmp(a, b, i) is Equal <==> seq_u16_cmp(b, a, i) is Equal,
+    decreases (if i <= a.len() { a.len() - i } else { 0 }),
+{
+    if i >= a.len() && i >= b.len() {}
+    else if i >= a.len() || i >= b.len() {}
+    else if a[i] < b[i] || a[i] > b[i] {}
+    else { lemma_seq_u16_cmp_antisym(a, b, i + 1); }
+}
+
+proof fn lemma_seq_u16_cmp_trans(a: Seq<u16>, b: Seq<u16>, c: Seq<u16>, i: int)
+    requires
+        0 <= i,
+        seq_u16_cmp(a, b, i) is Less || seq_u16_cmp(a, b, i) is Equal,
+        seq_u16_cmp(b, c, i) is Less || seq_u16_cmp(b, c, i) is Equal,
+    ensures
+        seq_u16_cmp(a, c, i) is Less || seq_u16_cmp(a, c, i) is Equal,
+        (seq_u16_cmp(a, b, i) is Less || seq_u16_cmp(b, c, i) is Less) ==> seq_u16_cmp(a, c, i) is Less,
+    decreases (if i <= a.len() { a.len() - i } else { 0 }),
+{
+    if i >= a.len() {}
+    else if i >= b.len() {}
+    else if i >= c.len() {}
+    else if a[i] < b[i] {}
+    else if b[i] < c[i] {}
+    else { lemma_seq_u16_cmp_trans(a, b, c, i + 1); }
+}
+
+proof fn lemma_json_key_obeys_cmp()
+    ensures
+        obeys_cmp::<JsonKey>(),
+        obeys_cmp_deep_eq::<JsonKey>(),
+{
+    reveal(obeys_eq_spec_properties);
+    reveal(obeys_partial_cmp_spec_properties);
+    reveal(obeys_cmp_partial_ord);
+    reveal(obeys_cmp_ord);
+    assert(obeys_eq::<JsonKey>());
+    assert(obeys_cmp_ord::<JsonKey>());
+    assert forall|x: JsonKey, y: JsonKey|
+        x.cmp_spec(&y) is Equal <==> x.deep_view() == y.deep_view()
+    by {
+        lemma_seq_u16_cmp_eq(x@, y@, 0);
+        if x@ =~= y@ {}
+    };
+    assert forall|x: JsonKey, y: JsonKey|
+        x.partial_cmp_spec(&y) == Some(Ordering::Less) <==> y.partial_cmp_spec(&x) == Some(Ordering::Greater)
+    by { lemma_seq_u16_cmp_antisym(x@, y@, 0); };
+    assert forall|x: JsonKey, y: JsonKey, z: JsonKey|
+        (x.partial_cmp_spec(&y) == Some(Ordering::Less) && y.partial_cmp_spec(&z) == Some(Ordering::Less))
+        implies x.partial_cmp_spec(&z) == Some(Ordering::Less)
+    by { lemma_seq_u16_cmp_trans(x@, y@, z@, 0); };
+    assert forall|x: JsonKey, y: JsonKey, z: JsonKey|
+        (x.partial_cmp_spec(&y) == Some(Ordering::Greater) && y.partial_cmp_spec(&z) == Some(Ordering::Greater))
+        implies x.partial_cmp_spec(&z) == Some(Ordering::Greater)
+    by {
+        lemma_seq_u16_cmp_antisym(x@, y@, 0);
+        lemma_seq_u16_cmp_antisym(y@, z@, 0);
+        lemma_seq_u16_cmp_trans(z@, y@, x@, 0);
+        lemma_seq_u16_cmp_antisym(z@, x@, 0);
+    };
+    assert forall|x: JsonKey, y: JsonKey, z: JsonKey|
+        (x.partial_cmp_spec(&y) == Some(Ordering::Less) && y.partial_cmp_spec(&z) == Some(Ordering::Equal))
+        implies x.partial_cmp_spec(&z) == Some(Ordering::Less)
+    by { lemma_seq_u16_cmp_trans(x@, y@, z@, 0); };
+    assert forall|x: JsonKey, y: JsonKey, z: JsonKey|
+        (x.partial_cmp_spec(&y) == Some(Ordering::Equal) && y.partial_cmp_spec(&z) == Some(Ordering::Less))
+        implies x.partial_cmp_spec(&z) == Some(Ordering::Less)
+    by { lemma_seq_u16_cmp_trans(x@, y@, z@, 0); };
+    assert forall|x: JsonKey, y: JsonKey, z: JsonKey|
+        (x.partial_cmp_spec(&y) == Some(Ordering::Equal) && y.partial_cmp_spec(&z) == Some(Ordering::Equal))
+        implies x.partial_cmp_spec(&z) == Some(Ordering::Equal)
+    by {
+        lemma_seq_u16_cmp_eq(x@, y@, 0);
+        lemma_seq_u16_cmp_eq(y@, z@, 0);
+        lemma_seq_u16_cmp_eq(x@, z@, 0);
+        assert(x@ =~= z@);
+    };
+    assert(obeys_cmp_partial_ord::<JsonKey>());
+    assert(obeys_partial_cmp_spec_properties::<JsonKey>());
+}
+
+pub open spec fn seq_u16_lex_lt(a: Seq<u16>, b: Seq<u16>) -> bool {
+    (exists|k: int|
+        0 <= k < a.len() && k < b.len()
+        && (forall|j: int| 0 <= j < k ==> a[j] == b[j])
+        && a[k] < b[k]
+    )
+    || (a.len() < b.len() && forall|j: int| 0 <= j < a.len() ==> a[j] == b[j])
+}
+
+proof fn lemma_seq_u16_cmp_lex_from(a: Seq<u16>, b: Seq<u16>, i: int)
+    requires
+        0 <= i <= a.len(),
+        0 <= i <= b.len(),
+        forall|j: int| 0 <= j < i ==> a[j] == b[j],
+    ensures
+        seq_u16_cmp(a, b, i) is Less <==> seq_u16_lex_lt(a, b),
+        seq_u16_cmp(a, b, i) is Greater <==> seq_u16_lex_lt(b, a),
+        seq_u16_cmp(a, b, i) is Equal <==> a =~= b,
+    decreases a.len() - i,
+{
+    if i >= a.len() && i >= b.len() {
+        assert(a =~= b);
+        if seq_u16_lex_lt(a, b) {
+            assert(false);
+        }
+        if seq_u16_lex_lt(b, a) {
+            assert(false);
+        }
+    } else if i >= a.len() {
+        assert(a.len() < b.len());
+        assert(forall|j: int| 0 <= j < a.len() ==> a[j] == b[j]);
+        assert(seq_u16_lex_lt(a, b));
+        if seq_u16_lex_lt(b, a) {
+            assert(false);
+        }
+    } else if i >= b.len() {
+        assert(b.len() < a.len());
+        assert(forall|j: int| 0 <= j < b.len() ==> b[j] == a[j]);
+        assert(seq_u16_lex_lt(b, a));
+        if seq_u16_lex_lt(a, b) {
+            assert(false);
+        }
+    } else if a[i] < b[i] {
+        assert(0 <= i < a.len() && i < b.len() && (forall|j: int| 0 <= j < i ==> a[j] == b[j]) && a[i] < b[i]);
+        assert(seq_u16_lex_lt(a, b));
+        if seq_u16_lex_lt(b, a) {
+            let k = choose|k: int|
+                0 <= k < b.len() && k < a.len()
+                && (forall|j: int| 0 <= j < k ==> b[j] == a[j])
+                && b[k] < a[k];
+            if k < i {
+                assert(b[k] == a[k]);
+            } else if k == i {
+                assert(false);
+            } else {
+                assert(b[i] == a[i]);
+            }
+        }
+    } else if a[i] > b[i] {
+        assert(0 <= i < b.len() && i < a.len() && (forall|j: int| 0 <= j < i ==> b[j] == a[j]) && b[i] < a[i]);
+        assert(seq_u16_lex_lt(b, a));
+        if seq_u16_lex_lt(a, b) {
+            let k = choose|k: int|
+                0 <= k < a.len() && k < b.len()
+                && (forall|j: int| 0 <= j < k ==> a[j] == b[j])
+                && a[k] < b[k];
+            if k < i {
+                assert(a[k] == b[k]);
+            } else if k == i {
+                assert(false);
+            } else {
+                assert(a[i] == b[i]);
+            }
+        }
+    } else {
+        lemma_seq_u16_cmp_lex_from(a, b, i + 1);
+    }
+}
+
+pub proof fn lemma_seq_u16_cmp_lexicographic(a: Seq<u16>, b: Seq<u16>)
+    ensures
+        seq_u16_cmp(a, b, 0) is Less <==> seq_u16_lex_lt(a, b),
+        seq_u16_cmp(a, b, 0) is Greater <==> seq_u16_lex_lt(b, a),
+        seq_u16_cmp(a, b, 0) is Equal <==> a =~= b,
+{
+    lemma_seq_u16_cmp_lex_from(a, b, 0);
+}
+
 pub enum JsonValue {
     Null,
     Bool(bool),
@@ -108,7 +421,7 @@ pub enum JsonValue {
     Float(f64),
     Str(Vec<u16>),
     Array(Vec<JsonValue>),
-    Object(BTreeMap<Vec<u16>, JsonValue>),
+    Object(BTreeMap<JsonKey, JsonValue>),
 }
 
 // ===========================================================================
@@ -2441,64 +2754,124 @@ pub fn utf16_lossy_bytes(s: &Vec<u16>) -> (res: Vec<u8>)
     out
 }
 
-fn clone_u8_vec(s: &Vec<u8>) -> (res: Vec<u8>) {
+fn clone_u8_vec(s: &Vec<u8>) -> (res: Vec<u8>)
+    ensures
+        res@ == s@,
+{
     let mut out: Vec<u8> = Vec::new();
     let mut i: usize = 0;
     while i < s.len()
         invariant
             i <= s.len(),
+            out@ == s@.subrange(0, i as int),
         decreases s.len() - i,
     {
         out.push(s[i]);
         i = i + 1;
     }
+    assert(out@ =~= s@);
     out
 }
 
-fn clone_u16_vec(s: &Vec<u16>) -> (res: Vec<u16>) {
+fn clone_u16_vec(s: &Vec<u16>) -> (res: Vec<u16>)
+    ensures
+        res@ == s@,
+{
     let mut out: Vec<u16> = Vec::new();
     let mut i: usize = 0;
     while i < s.len()
         invariant
             i <= s.len(),
+            out@ == s@.subrange(0, i as int),
         decreases s.len() - i,
     {
         out.push(s[i]);
         i = i + 1;
     }
+    assert(out@ =~= s@);
     out
 }
 
-fn string_bytes(s: &String) -> (res: Vec<u8>) {
+fn string_bytes(s: &String) -> (res: Vec<u8>)
+    ensures
+        res@ == encode_utf8(s@),
+{
     let b = s.as_str().as_bytes();
     let mut out: Vec<u8> = Vec::new();
     let mut i: usize = 0;
     while i < b.len()
         invariant
             i <= b.len(),
+            out@ == b@.subrange(0, i as int),
         decreases b.len() - i,
     {
         out.push(b[i]);
         i = i + 1;
     }
+    assert(out@ =~= b@);
     out
 }
 
-fn ascii_key_u16(k: &Vec<u8>) -> (res: Vec<u16>) {
+pub open spec fn ascii_key_u16_spec(k: Seq<u8>) -> Seq<u16> {
+    Seq::new(k.len(), |i: int| k[i] as u16)
+}
+
+fn ascii_key_u16(k: &Vec<u8>) -> (res: Vec<u16>)
+    ensures
+        res@ == ascii_key_u16_spec(k@),
+{
     let mut out: Vec<u16> = Vec::new();
     let mut i: usize = 0;
     while i < k.len()
         invariant
             i <= k.len(),
+            out@.len() == i as int,
+            forall|j: int| 0 <= j < i ==> out@[j] == k@[j] as u16,
         decreases k.len() - i,
     {
         out.push(k[i] as u16);
         i = i + 1;
     }
+    assert(out@ =~= ascii_key_u16_spec(k@));
     out
 }
 
-fn ledger_field_key(n: u8) -> (res: Vec<u8>) {
+pub open spec fn ledger_field_key_spec(n: u8) -> Seq<u8> {
+    if n == 0 {
+        seq![b's', b'e', b'q']
+    } else if n == 1 {
+        seq![b't', b'x', b'_', b'i', b'd']
+    } else if n == 2 {
+        seq![b'k', b'i', b'n', b'd']
+    } else if n == 3 {
+        seq![b'a', b'g', b'e', b'n', b't', b'_', b'i', b'd']
+    } else if n == 4 {
+        seq![b'a', b'c', b't', b'i', b'o', b'n']
+    } else if n == 5 {
+        seq![b'p', b'r', b'o', b'o', b'f', b'_', b'd', b'i', b'g', b'e', b's', b't']
+    } else if n == 6 {
+        seq![b's', b't', b'a', b't', b'e', b'_', b'b', b'e', b'f', b'o', b'r', b'e']
+    } else if n == 7 {
+        seq![b's', b't', b'a', b't', b'e', b'_', b'a', b'f', b't', b'e', b'r']
+    } else if n == 8 {
+        seq![b'c', b'o', b'u', b'n', b't', b'e', b'r', b'f', b'a', b'c', b't', b'u', b'a', b'l']
+    } else if n == 9 {
+        seq![b'd', b'e', b't', b'a', b'i', b'l']
+    } else if n == 10 {
+        seq![b'p', b'a', b'r', b'e', b'n', b't', b'_', b'h', b'a', b's', b'h']
+    } else if n == 11 {
+        seq![b'e', b'n', b't', b'r', b'y', b'_', b'h', b'a', b's', b'h']
+    } else if n == 12 {
+        seq![b's', b'i', b'g', b'n', b'a', b't', b'u', b'r', b'e']
+    } else {
+        Seq::empty()
+    }
+}
+
+fn ledger_field_key(n: u8) -> (res: Vec<u8>)
+    ensures
+        res@ == ledger_field_key_spec(n),
+{
     let mut v: Vec<u8> = Vec::new();
     if n == 0 {
         v.push(b's'); v.push(b'e'); v.push(b'q');
@@ -2540,26 +2913,135 @@ fn ledger_field_key(n: u8) -> (res: Vec<u8>) {
         v.push(b's'); v.push(b'i'); v.push(b'g'); v.push(b'n'); v.push(b'a');
         v.push(b't'); v.push(b'u'); v.push(b'r'); v.push(b'e');
     }
+    assert(v@ =~= ledger_field_key_spec(n));
     v
 }
 
-fn lookup_ascii<'a>(o: &'a BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: Option<&'a JsonValue>) {
-    let ku = ascii_key_u16(k);
-    o.get(&ku)
+pub open spec fn map_lookup_u16(m: Map<JsonKey, JsonValue>, k: Seq<u16>) -> Option<JsonValue> {
+    if exists|mk: JsonKey| #[trigger] m.contains_key(mk) && mk@ == k {
+        let mk = choose|mk: JsonKey| #[trigger] m.contains_key(mk) && mk@ == k;
+        Some(m[mk])
+    } else {
+        None
+    }
 }
 
-fn present_ascii(o: &BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: bool) {
+pub open spec fn present_ascii_spec(m: Map<JsonKey, JsonValue>, k_bytes: Seq<u8>) -> bool {
+    map_lookup_u16(m, ascii_key_u16_spec(k_bytes)) is Some
+}
+
+pub open spec fn seq_digits_spec(m: Map<JsonKey, JsonValue>) -> Option<Seq<u8>> {
+    match map_lookup_u16(m, ascii_key_u16_spec(ledger_field_key_spec(0))) {
+        Some(JsonValue::Int(s)) => Some(encode_utf8(s@)),
+        _ => None,
+    }
+}
+
+pub open spec fn u16_str_ascii_spec(m: Map<JsonKey, JsonValue>, k_bytes: Seq<u8>) -> Option<Seq<u16>> {
+    match map_lookup_u16(m, ascii_key_u16_spec(k_bytes)) {
+        Some(JsonValue::Str(s)) => Some(s@),
+        _ => None,
+    }
+}
+
+pub open spec fn lossy_str_ascii_spec(m: Map<JsonKey, JsonValue>, k_bytes: Seq<u8>) -> Seq<u8> {
+    match map_lookup_u16(m, ascii_key_u16_spec(k_bytes)) {
+        Some(JsonValue::Str(s)) => utf16_lossy_spec(s@, 0),
+        _ => Seq::empty(),
+    }
+}
+
+pub open spec fn opt_vec_u8_view(o: Option<Vec<u8>>) -> Option<Seq<u8>> {
+    match o {
+        Some(v) => Some(v@),
+        None => None,
+    }
+}
+
+pub open spec fn opt_vec_u16_view(o: Option<Vec<u16>>) -> Option<Seq<u16>> {
+    match o {
+        Some(v) => Some(v@),
+        None => None,
+    }
+}
+
+pub open spec fn json_value_btree_inv(e: &JsonValue) -> bool {
+    match e {
+        JsonValue::Object(o) => btree_map_inv(o),
+        _ => true,
+    }
+}
+
+fn lookup_ascii<'a>(o: &'a BTreeMap<JsonKey, JsonValue>, k: &Vec<u8>) -> (res: Option<&'a JsonValue>)
+    requires
+        btree_map_inv(o),
+    ensures
+        match res {
+            Some(v) => map_lookup_u16(o@, ascii_key_u16_spec(k@)) == Some(*v),
+            None => map_lookup_u16(o@, ascii_key_u16_spec(k@)) is None,
+        },
+{
+    let ku = JsonKey(ascii_key_u16(k));
+    proof { lemma_json_key_obeys_cmp(); }
+    let r = o.get(&ku);
+    proof {
+        broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+        reveal(vstd::laws_cmp::obeys_cmp_ord);
+        match r {
+            Some(v) => {
+                let mk = choose|key: JsonKey|
+                    #[trigger] o@.contains_key(key)
+                    && ku.cmp_spec(&key) is Equal
+                    && o@[key] == *v;
+                assert(mk.deep_view() =~= mk@);
+                assert(ku.deep_view() =~= ku@);
+                assert(mk@ == ku@);
+                let chosen = choose|key: JsonKey| #[trigger] o@.contains_key(key) && key@ == ku@;
+                assert(chosen.deep_view() =~= chosen@);
+                assert(chosen.cmp_spec(&mk) is Equal);
+                assert(chosen == mk);
+            }
+            None => {
+                assert forall|key: JsonKey| #[trigger] o@.contains_key(key) implies key@ != ku@ by {
+                    if key@ == ku@ {
+                        assert(key.deep_view() =~= key@);
+                        assert(ku.deep_view() =~= ku@);
+                        assert(ku.cmp_spec(&key) is Equal);
+                    }
+                };
+            }
+        }
+    }
+    r
+}
+
+fn present_ascii(o: &BTreeMap<JsonKey, JsonValue>, k: &Vec<u8>) -> (res: bool)
+    requires
+        btree_map_inv(o),
+    ensures
+        res == present_ascii_spec(o@, k@),
+{
     lookup_ascii(o, k).is_some()
 }
 
-fn lossy_str_ascii(o: &BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: Vec<u8>) {
+fn lossy_str_ascii(o: &BTreeMap<JsonKey, JsonValue>, k: &Vec<u8>) -> (res: Vec<u8>)
+    requires
+        btree_map_inv(o),
+    ensures
+        res@ == lossy_str_ascii_spec(o@, k@),
+{
     match lookup_ascii(o, k) {
         Some(JsonValue::Str(s)) => utf16_lossy_bytes(s),
         _ => Vec::new(),
     }
 }
 
-fn u16_str_ascii(o: &BTreeMap<Vec<u16>, JsonValue>, k: &Vec<u8>) -> (res: Option<Vec<u16>>) {
+fn u16_str_ascii(o: &BTreeMap<JsonKey, JsonValue>, k: &Vec<u8>) -> (res: Option<Vec<u16>>)
+    requires
+        btree_map_inv(o),
+    ensures
+        opt_vec_u16_view(res) == u16_str_ascii_spec(o@, k@),
+{
     match lookup_ascii(o, k) {
         Some(JsonValue::Str(s)) => Some(clone_u16_vec(s)),
         _ => None,
@@ -2581,9 +3063,53 @@ pub struct LedgerCryptoInputs {
     pub expected_signature: Option<Vec<u8>>,
 }
 
+pub open spec fn extracted_entry_matches(e: &JsonValue, res: &LedgerExtracted) -> bool {
+    match e {
+        JsonValue::Object(o) => {
+            &&& res.is_object == true
+            &&& opt_vec_u8_view(res.seq_digits) == seq_digits_spec(o@)
+            &&& opt_vec_u16_view(res.parent_hash) == u16_str_ascii_spec(o@, ledger_field_key_spec(10))
+            &&& opt_vec_u16_view(res.entry_hash_units) == u16_str_ascii_spec(o@, ledger_field_key_spec(11))
+            &&& res.stored_entry_hash_lossy@ == lossy_str_ascii_spec(o@, ledger_field_key_spec(11))
+            &&& res.stored_signature_lossy@ == lossy_str_ascii_spec(o@, ledger_field_key_spec(12))
+            &&& forall|j: int| 0 <= j < 11 ==>
+                res.present[j] == present_ascii_spec(o@, ledger_field_key_spec(j as u8))
+        }
+        _ => {
+            &&& res.is_object == false
+            &&& res.seq_digits is None
+            &&& res.parent_hash is None
+            &&& res.entry_hash_units is None
+            &&& res.stored_entry_hash_lossy@ == Seq::empty()
+            &&& res.stored_signature_lossy@ == Seq::empty()
+            &&& forall|j: int| 0 <= j < 11 ==> !res.present[j]
+        }
+    }
+}
+
+pub open spec fn assembled_entry_matches(
+    e: &LedgerExtracted,
+    c: &LedgerCryptoInputs,
+    r: &LedgerRawEntry,
+) -> bool {
+    &&& r.is_object == e.is_object
+    &&& opt_vec_u8_view(r.seq_digits) == opt_vec_u8_view(e.seq_digits)
+    &&& opt_vec_u16_view(r.parent_hash) == opt_vec_u16_view(e.parent_hash)
+    &&& opt_vec_u16_view(r.entry_hash_units) == opt_vec_u16_view(e.entry_hash_units)
+    &&& r.stored_entry_hash_lossy@ == e.stored_entry_hash_lossy@
+    &&& r.stored_signature_lossy@ == e.stored_signature_lossy@
+    &&& r.recomputed_hash@ == c.recomputed_hash@
+    &&& opt_vec_u8_view(r.expected_signature) == opt_vec_u8_view(c.expected_signature)
+    &&& r.present == e.present
+}
+
 /// Extract typed ledger fields from a parsed `JsonValue`.
-/// Checked by Verus for panic-freedom and termination only.
-pub fn extract_ledger_entry(e: &JsonValue) -> (res: LedgerExtracted) {
+pub fn extract_ledger_entry(e: &JsonValue) -> (res: LedgerExtracted)
+    requires
+        json_value_btree_inv(e),
+    ensures
+        extracted_entry_matches(e, &res),
+{
     match e {
         JsonValue::Object(o) => {
             let seq_key = ledger_field_key(0);
@@ -2627,10 +3153,12 @@ pub fn extract_ledger_entry(e: &JsonValue) -> (res: LedgerExtracted) {
 }
 
 /// Extract typed ledger fields for every entry in `entries`.
-/// Checked by Verus for panic-freedom and termination (and output length == input length).
 pub fn extract_ledger_entries(entries: &Vec<JsonValue>) -> (res: Vec<LedgerExtracted>)
+    requires
+        forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv(&entries@[i]),
     ensures
         res@.len() == entries@.len(),
+        forall|i: int| 0 <= i < res@.len() ==> extracted_entry_matches(&entries@[i], &res@[i]),
 {
     let mut out: Vec<LedgerExtracted> = Vec::new();
     let mut i: usize = 0;
@@ -2638,6 +3166,8 @@ pub fn extract_ledger_entries(entries: &Vec<JsonValue>) -> (res: Vec<LedgerExtra
         invariant
             i <= entries.len(),
             out@.len() == i as int,
+            forall|k: int| 0 <= k < entries@.len() ==> json_value_btree_inv(&entries@[k]),
+            forall|k: int| 0 <= k < i ==> extracted_entry_matches(&entries@[k], &out@[k]),
         decreases entries.len() - i,
     {
         out.push(extract_ledger_entry(&entries[i]));
@@ -2648,7 +3178,6 @@ pub fn extract_ledger_entries(entries: &Vec<JsonValue>) -> (res: Vec<LedgerExtra
 
 /// Combine extracted ledger fields with adapter-computed crypto inputs into
 /// `LedgerRawEntry` values for `prepare_ledger_flags`.
-/// Checked by Verus for panic-freedom and termination (and output length == input length).
 pub fn assemble_ledger_raw(
     ex: &Vec<LedgerExtracted>,
     crypto: &Vec<LedgerCryptoInputs>,
@@ -2657,6 +3186,7 @@ pub fn assemble_ledger_raw(
         ex@.len() == crypto@.len(),
     ensures
         res@.len() == ex@.len(),
+        forall|i: int| 0 <= i < res@.len() ==> assembled_entry_matches(&ex@[i], &crypto@[i], &res@[i]),
 {
     let mut out: Vec<LedgerRawEntry> = Vec::new();
     let mut i: usize = 0;
@@ -2665,6 +3195,7 @@ pub fn assemble_ledger_raw(
             i <= ex.len(),
             out@.len() == i as int,
             ex@.len() == crypto@.len(),
+            forall|k: int| 0 <= k < i ==> assembled_entry_matches(&ex@[k], &crypto@[k], &out@[k]),
         decreases ex.len() - i,
     {
         let e = &ex[i];
@@ -2698,6 +3229,18 @@ pub fn assemble_ledger_raw(
 }
 
 } // verus!
+
+impl Clone for JsonKey {
+    fn clone(&self) -> JsonKey {
+        JsonKey(self.0.clone())
+    }
+}
+
+impl std::fmt::Debug for JsonKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("JsonKey").field(&self.0).finish()
+    }
+}
 
 impl Clone for JsonValue {
     fn clone(&self) -> JsonValue {

@@ -19,13 +19,13 @@ use crate::decision_core::{
 use crate::json::{
     cmp_code_points, display_from_u16_le_bytes, has_unpaired_surrogate, str_from_u16, u16_from_str,
     u16_to_le_bytes,
-    JsonValue, Num,
+    JsonKey, JsonValue, Num,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-pub type Obj = BTreeMap<Vec<u16>, JsonValue>;
+pub type Obj = BTreeMap<JsonKey, JsonValue>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Verdict {
@@ -46,7 +46,7 @@ impl Verdict {
 // ---------------------------------------------------------------------------
 
 fn get<'a>(o: &'a Obj, k: &str) -> Option<&'a JsonValue> {
-    o.get(&u16_from_str(k))
+    o.get(&JsonKey(u16_from_str(k)))
 }
 
 fn get_str(o: &Obj, k: &str) -> Option<String> {
@@ -63,7 +63,7 @@ fn mac_eq(a: &str, b: &str) -> bool {
 
 /// Object without the named keys (Python signs claims that exclude `mac`).
 fn without(o: &Obj, keys: &[&str]) -> Obj {
-    let drop: Vec<Vec<u16>> = keys.iter().map(|k| u16_from_str(k)).collect();
+    let drop: Vec<JsonKey> = keys.iter().map(|k| JsonKey(u16_from_str(k))).collect();
     o.iter().filter(|(k, _)| !drop.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
@@ -521,7 +521,7 @@ const LEDGER_BODY_FIELDS: [&str; 11] = [
 pub fn ledger_entry_hash(o: &Obj) -> String {
     let body: Obj = LEDGER_BODY_FIELDS
         .iter()
-        .filter_map(|f| get(o, f).map(|v| (u16_from_str(f), v.clone())))
+        .filter_map(|f| get(o, f).map(|v| (JsonKey(u16_from_str(f)), v.clone())))
         .collect();
     sha256_hex(canonical_of(&body).as_bytes())
 }
@@ -695,17 +695,17 @@ fn parse_policy(p: &JsonValue) -> Result<PolicyView, String> {
 
     // Normalized to_dict()
     let mut n = Obj::new();
-    n.insert(u16_from_str("allowed_actions"), set_json(&allowed_actions));
-    n.insert(u16_from_str("resource_allowlist"), set_json(&resource_allowlist));
-    n.insert(u16_from_str("recipient_allowlist"), set_json(&recipient_allowlist));
-    n.insert(u16_from_str("amount_min"), JsonValue::Str(u16_from_str(&min_s)));
-    n.insert(u16_from_str("amount_max"), JsonValue::Str(u16_from_str(&max_s)));
-    n.insert(u16_from_str("amount_actions"), set_json(&amount_actions));
-    n.insert(u16_from_str("privileged_args"), set_json(&privileged_args));
+    n.insert(JsonKey(u16_from_str("allowed_actions")), set_json(&allowed_actions));
+    n.insert(JsonKey(u16_from_str("resource_allowlist")), set_json(&resource_allowlist));
+    n.insert(JsonKey(u16_from_str("recipient_allowlist")), set_json(&recipient_allowlist));
+    n.insert(JsonKey(u16_from_str("amount_min")), JsonValue::Str(u16_from_str(&min_s)));
+    n.insert(JsonKey(u16_from_str("amount_max")), JsonValue::Str(u16_from_str(&max_s)));
+    n.insert(JsonKey(u16_from_str("amount_actions")), set_json(&amount_actions));
+    n.insert(JsonKey(u16_from_str("privileged_args")), set_json(&privileged_args));
     let mut sorted_apa = action_privileged_args.clone();
     sorted_apa.sort_by(|a, b| cmp_code_points(&a.0, &b.0));
     n.insert(
-        u16_from_str("action_privileged_args"),
+        JsonKey(u16_from_str("action_privileged_args")),
         JsonValue::Array(
             sorted_apa
                 .iter()
@@ -713,7 +713,7 @@ fn parse_policy(p: &JsonValue) -> Result<PolicyView, String> {
                 .collect(),
         ),
     );
-    n.insert(u16_from_str("require_trusted_provenance"), JsonValue::Bool(require_trusted_provenance));
+    n.insert(JsonKey(u16_from_str("require_trusted_provenance")), JsonValue::Bool(require_trusted_provenance));
 
     Ok(PolicyView {
         allowed_actions,
@@ -818,7 +818,7 @@ const ANCHOR_BODY_FIELDS: [&str; 5] = ["seq", "author_id", "policy_digest", "pol
 pub fn anchor_hash(o: &Obj) -> String {
     let body: Obj = ANCHOR_BODY_FIELDS
         .iter()
-        .filter_map(|f| get(o, f).map(|v| (u16_from_str(f), v.clone())))
+        .filter_map(|f| get(o, f).map(|v| (JsonKey(u16_from_str(f)), v.clone())))
         .collect();
     sha256_hex(canonical_of(&body).as_bytes())
 }
@@ -1485,7 +1485,7 @@ fn is_hex64(s: &str) -> bool {
     s.len() == 64 && crate::crypto::hex_decode(s).is_some()
 }
 
-fn usage_record_hash(o: &BTreeMap<Vec<u16>, JsonValue>) -> String {
+fn usage_record_hash(o: &Obj) -> String {
     let payload = canonical_of(&without(o, &["record_hash", "seal_mac"]));
     let mut msg = String::with_capacity(USAGE_RECORD_DOMAIN.len() + payload.len());
     msg.push_str(USAGE_RECORD_DOMAIN);
@@ -1503,15 +1503,15 @@ fn usage_head_seal(seal_key: &[u8], scope: &str, usage_count: i64, head_hash: &s
     hmac_sha256_hex(seal_key, msg.as_bytes())
 }
 
-fn stock_policy_hash(o: &BTreeMap<Vec<u16>, JsonValue>) -> String {
-    let mut core: BTreeMap<Vec<u16>, JsonValue> = BTreeMap::new();
+fn stock_policy_hash(o: &Obj) -> String {
+    let mut core: Obj = BTreeMap::new();
     for k in [
         "scope",
         "max_irreversible_calls",
         "max_irreversible_amount",
         "trusted_authorities",
     ] {
-        let ku = u16_from_str(k);
+        let ku = JsonKey(u16_from_str(k));
         if let Some(v) = o.get(&ku) {
             core.insert(ku, v.clone());
         }
@@ -1632,11 +1632,11 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
         Some(JsonValue::Object(map)) => {
             for (k, v) in map {
                 if let Some(vs) = v.as_str() {
-                    trusted_authorities.insert(k.clone(), vs);
+                    trusted_authorities.insert(k.0.clone(), vs);
                 } else {
                     vd.push(format!(
                         "trusted_authorities[{:?}] must be a hex string",
-                        str_from_u16(k)
+                        str_from_u16(&k.0)
                     ));
                 }
             }
@@ -1776,19 +1776,19 @@ pub fn verify_stock_ledger(req: &JsonValue) -> Verdict {
                 match get(po, "trusted_authorities") {
                     Some(JsonValue::Object(map)) => {
                         for (k, v) in map {
-                            if k.is_empty() {
+                            if k.0.is_empty() {
                                 vd.push("stock_policy trusted_authorities contains empty authority_id");
                                 pol_ok = false;
                                 continue;
                             }
                             match v.as_str() {
                                 Some(vs) if is_hex64(&vs) => {
-                                    p_auths.insert(k.clone(), vs.to_ascii_lowercase());
+                                    p_auths.insert(k.0.clone(), vs.to_ascii_lowercase());
                                 }
                                 _ => {
                                     vd.push(format!(
                                         "stock_policy trusted_authorities[{:?}] must be a 64-char hex pubkey",
-                                        str_from_u16(k)
+                                        str_from_u16(&k.0)
                                     ));
                                     pol_ok = false;
                                 }

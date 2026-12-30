@@ -26,7 +26,7 @@ pub struct Decimal {
 
 // JsonValue is defined inside `decision_core.rs` (within `verus!`) and re-exported here.
 // The JSON parser and canonical serializer in this file remain unchecked by Verus.
-pub use crate::decision_core::JsonValue;
+pub use crate::decision_core::{JsonKey, JsonValue};
 
 // ---------------------------------------------------------------------------
 // UTF-16 helpers
@@ -522,7 +522,7 @@ impl<'a> Parser<'a> {
             return Err(self.err("maximum nesting depth exceeded"));
         }
         self.i += 1;
-        let mut out: BTreeMap<Vec<u16>, JsonValue> = BTreeMap::new();
+        let mut out: BTreeMap<JsonKey, JsonValue> = BTreeMap::new();
         self.skip_ws();
         if self.peek() == Some(b'}') {
             self.i += 1;
@@ -542,7 +542,7 @@ impl<'a> Parser<'a> {
             self.i += 1;
             self.skip_ws();
             let v = self.value()?;
-            out.insert(k, v);
+            out.insert(JsonKey(k), v);
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.i += 1,
@@ -734,14 +734,14 @@ impl JsonValue {
                 out.push(']');
             }
             JsonValue::Object(o) => {
-                let mut keys: Vec<&Vec<u16>> = o.keys().collect();
-                keys.sort_by(|a, b| cmp_code_points(a, b));
+                let mut keys: Vec<&JsonKey> = o.keys().collect();
+                keys.sort_by(|a, b| cmp_code_points(&a.0, &b.0));
                 out.push('{');
                 for (i, k) in keys.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
-                    write_json_string(k, out);
+                    write_json_string(&k.0, out);
                     out.push(':');
                     o[*k].write_canonical(out);
                 }
@@ -750,7 +750,7 @@ impl JsonValue {
         }
     }
 
-    pub fn as_object(&self) -> Option<&BTreeMap<Vec<u16>, JsonValue>> {
+    pub fn as_object(&self) -> Option<&BTreeMap<JsonKey, JsonValue>> {
         match self {
             JsonValue::Object(o) => Some(o),
             _ => None,
@@ -779,7 +779,7 @@ impl JsonValue {
     }
 
     pub fn get(&self, key: &str) -> Option<&JsonValue> {
-        self.as_object().and_then(|o| o.get(&u16_from_str(key)))
+        self.as_object().and_then(|o| o.get(&JsonKey(u16_from_str(key))))
     }
 
     pub fn is_null(&self) -> bool {

@@ -13,7 +13,7 @@ pub mod verifier;
 #[cfg(test)]
 mod tests {
     use crate::crypto::*;
-    use crate::json::{parse, python_float_repr, u16_from_str, JsonValue};
+    use crate::json::{parse, python_float_repr, u16_from_str, JsonKey, JsonValue};
     use crate::verifier::*;
     use std::collections::BTreeSet;
 
@@ -187,7 +187,7 @@ mod tests {
         let o = v.as_object().unwrap().clone();
         let mac = capability_mac(&key(b'k'), &o);
         if let JsonValue::Object(m) = v {
-            m.insert("mac".encode_utf16().collect(), JsonValue::Str("".encode_utf16().collect()));
+            m.insert(JsonKey("mac".encode_utf16().collect()), JsonValue::Str("".encode_utf16().collect()));
             let _ = mac;
         }
         let _ = o;
@@ -195,10 +195,10 @@ mod tests {
 
     fn set_field(v: &mut JsonValue, k: &str, val: JsonValue, resign: bool) {
         if let JsonValue::Object(m) = v {
-            m.insert(k.encode_utf16().collect(), val);
+            m.insert(JsonKey(k.encode_utf16().collect()), val);
             if resign {
                 let mac = capability_mac(&key(b'k'), m);
-                m.insert("mac".encode_utf16().collect(), JsonValue::Str(mac.encode_utf16().collect()));
+                m.insert(JsonKey("mac".encode_utf16().collect()), JsonValue::Str(mac.encode_utf16().collect()));
             }
         }
     }
@@ -394,7 +394,7 @@ mod tests {
     fn proof_rejects_altered_mac_stale_root_and_policy_change() {
         let mut proof = p(PROOF);
         if let JsonValue::Object(m) = &mut proof {
-            m.insert("agent_id".encode_utf16().collect(), JsonValue::Str("mallory".encode_utf16().collect()));
+            m.insert(JsonKey("agent_id".encode_utf16().collect()), JsonValue::Str("mallory".encode_utf16().collect()));
         }
         let v = verify_action_proof(&proof, &[p(PARENT)], &pctx());
         assert!(v.errors.iter().any(|e| e.starts_with("proof seal invalid")), "{:?}", v.errors);
@@ -447,7 +447,7 @@ mod tests {
     fn ledger_detects_tamper_gap_reorder_and_foreign_key() {
         let mut entries = arr(&p(LEDGER));
         if let JsonValue::Object(m) = &mut entries[0] {
-            m.insert("state_after".encode_utf16().collect(), JsonValue::Str("s9".encode_utf16().collect()));
+            m.insert(JsonKey("state_after".encode_utf16().collect()), JsonValue::Str("s9".encode_utf16().collect()));
         }
         let v = verify_ledger_chain(&entries, Some(&key(b'L')));
         assert!(v.errors.iter().any(|e| e.contains("content hash mismatch")), "{:?}", v.errors);
@@ -455,9 +455,9 @@ mod tests {
         // Tamper plus recomputed hash but no valid signature.
         let mut entries = arr(&p(LEDGER));
         if let JsonValue::Object(m) = &mut entries[1] {
-            m.insert("kind".encode_utf16().collect(), JsonValue::Str("transition".encode_utf16().collect()));
+            m.insert(JsonKey("kind".encode_utf16().collect()), JsonValue::Str("transition".encode_utf16().collect()));
             let h = ledger_entry_hash(m);
-            m.insert("entry_hash".encode_utf16().collect(), JsonValue::Str(h.encode_utf16().collect()));
+            m.insert(JsonKey("entry_hash".encode_utf16().collect()), JsonValue::Str(h.encode_utf16().collect()));
         }
         let v = verify_ledger_chain(&entries, Some(&key(b'L')));
         assert!(v.errors.iter().any(|e| e.contains("HMAC signature invalid")), "{:?}", v.errors);
@@ -520,7 +520,7 @@ mod tests {
         // Non-integer seq (string) with signing key: seq, content hash, missing-seq signature.
         let mut str_seq = arr(&p(LEDGER));
         if let JsonValue::Object(m) = &mut str_seq[0] {
-            m.insert("seq".encode_utf16().collect(), JsonValue::Str("0".encode_utf16().collect()));
+            m.insert(JsonKey("seq".encode_utf16().collect()), JsonValue::Str("0".encode_utf16().collect()));
         }
         let v_str_seq = verify_ledger_chain(&str_seq[..1], Some(&key(b'L')));
         assert_eq!(
@@ -535,7 +535,7 @@ mod tests {
         // Missing seq field with signing key: seq, missing field seq, content hash, missing-seq signature.
         let mut missing_seq = arr(&p(LEDGER));
         if let JsonValue::Object(m) = &mut missing_seq[0] {
-            m.remove(&"seq".encode_utf16().collect::<Vec<u16>>());
+            m.remove(&JsonKey("seq".encode_utf16().collect::<Vec<u16>>()));
         }
         let v_miss_seq = verify_ledger_chain(&missing_seq[..1], Some(&key(b'L')));
         assert_eq!(
@@ -563,10 +563,10 @@ mod tests {
         // Missing body fields reported in LEDGER_BODY_FIELDS order; missing entry_hash/signature are not body fields.
         let mut missing_fields = arr(&p(LEDGER));
         if let JsonValue::Object(m) = &mut missing_fields[0] {
-            m.remove(&"parent_hash".encode_utf16().collect::<Vec<u16>>());
-            m.remove(&"tx_id".encode_utf16().collect::<Vec<u16>>());
-            m.remove(&"entry_hash".encode_utf16().collect::<Vec<u16>>());
-            m.remove(&"signature".encode_utf16().collect::<Vec<u16>>());
+            m.remove(&JsonKey("parent_hash".encode_utf16().collect::<Vec<u16>>()));
+            m.remove(&JsonKey("tx_id".encode_utf16().collect::<Vec<u16>>()));
+            m.remove(&JsonKey("entry_hash".encode_utf16().collect::<Vec<u16>>()));
+            m.remove(&JsonKey("signature".encode_utf16().collect::<Vec<u16>>()));
         }
         let v_miss_fields = verify_ledger_chain(&missing_fields[..1], Some(&key(b'L')));
         assert_eq!(
@@ -584,10 +584,10 @@ mod tests {
         let mut stored_parent = arr(&p(LEDGER));
         let fake_hash = "1111111111111111111111111111111111111111111111111111111111111111";
         if let JsonValue::Object(m) = &mut stored_parent[0] {
-            m.insert("entry_hash".encode_utf16().collect(), JsonValue::Str(fake_hash.encode_utf16().collect()));
+            m.insert(JsonKey("entry_hash".encode_utf16().collect()), JsonValue::Str(fake_hash.encode_utf16().collect()));
         }
         if let JsonValue::Object(m) = &mut stored_parent[1] {
-            m.insert("parent_hash".encode_utf16().collect(), JsonValue::Str(fake_hash.encode_utf16().collect()));
+            m.insert(JsonKey("parent_hash".encode_utf16().collect()), JsonValue::Str(fake_hash.encode_utf16().collect()));
         }
         let v_sp = verify_ledger_chain(&stored_parent, Some(&key(b'L')));
         assert!(
@@ -605,21 +605,21 @@ mod tests {
         let mut chain: Vec<JsonValue> = Vec::new();
         for i in 0..12usize {
             let mut m = std::collections::BTreeMap::new();
-            m.insert(u16_from_str("seq"), JsonValue::Int(i.to_string()));
-            m.insert(u16_from_str("tx_id"), JsonValue::Str(u16_from_str(&format!("tx-{}", i))));
-            m.insert(u16_from_str("kind"), JsonValue::Str(u16_from_str("action")));
-            m.insert(u16_from_str("agent_id"), JsonValue::Str(u16_from_str("agent-1")));
-            m.insert(u16_from_str("action"), JsonValue::Str(u16_from_str("transfer")));
-            m.insert(u16_from_str("proof_digest"), JsonValue::Str(u16_from_str("p")));
-            m.insert(u16_from_str("state_before"), JsonValue::Str(u16_from_str("s0")));
-            m.insert(u16_from_str("state_after"), JsonValue::Str(u16_from_str("s1")));
-            m.insert(u16_from_str("counterfactual"), JsonValue::Str(u16_from_str("cf")));
-            m.insert(u16_from_str("detail"), JsonValue::Str(u16_from_str("d")));
-            m.insert(u16_from_str("parent_hash"), JsonValue::Str(u16_from_str(&parent)));
+            m.insert(JsonKey(u16_from_str("seq")), JsonValue::Int(i.to_string()));
+            m.insert(JsonKey(u16_from_str("tx_id")), JsonValue::Str(u16_from_str(&format!("tx-{}", i))));
+            m.insert(JsonKey(u16_from_str("kind")), JsonValue::Str(u16_from_str("action")));
+            m.insert(JsonKey(u16_from_str("agent_id")), JsonValue::Str(u16_from_str("agent-1")));
+            m.insert(JsonKey(u16_from_str("action")), JsonValue::Str(u16_from_str("transfer")));
+            m.insert(JsonKey(u16_from_str("proof_digest")), JsonValue::Str(u16_from_str("p")));
+            m.insert(JsonKey(u16_from_str("state_before")), JsonValue::Str(u16_from_str("s0")));
+            m.insert(JsonKey(u16_from_str("state_after")), JsonValue::Str(u16_from_str("s1")));
+            m.insert(JsonKey(u16_from_str("counterfactual")), JsonValue::Str(u16_from_str("cf")));
+            m.insert(JsonKey(u16_from_str("detail")), JsonValue::Str(u16_from_str("d")));
+            m.insert(JsonKey(u16_from_str("parent_hash")), JsonValue::Str(u16_from_str(&parent)));
             let eh = ledger_entry_hash(&m);
             let sig = ledger_signature(&k, &i.to_string(), &eh);
-            m.insert(u16_from_str("entry_hash"), JsonValue::Str(u16_from_str(&eh)));
-            m.insert(u16_from_str("signature"), JsonValue::Str(u16_from_str(&sig)));
+            m.insert(JsonKey(u16_from_str("entry_hash")), JsonValue::Str(u16_from_str(&eh)));
+            m.insert(JsonKey(u16_from_str("signature")), JsonValue::Str(u16_from_str(&sig)));
             parent = eh;
             chain.push(JsonValue::Object(m));
         }
@@ -629,10 +629,10 @@ mod tests {
         // Non-string entry_hash updates running parent to empty UTF-16 slice.
         let mut non_str_eh = chain[..2].to_vec();
         if let JsonValue::Object(m) = &mut non_str_eh[0] {
-            m.insert(u16_from_str("entry_hash"), JsonValue::Int("999".into()));
+            m.insert(JsonKey(u16_from_str("entry_hash")), JsonValue::Int("999".into()));
         }
         if let JsonValue::Object(m) = &mut non_str_eh[1] {
-            m.insert(u16_from_str("parent_hash"), JsonValue::Str(Vec::new()));
+            m.insert(JsonKey(u16_from_str("parent_hash")), JsonValue::Str(Vec::new()));
         }
         let v_non_str = verify_ledger_chain(&non_str_eh, Some(&k));
         assert!(
@@ -672,7 +672,7 @@ mod tests {
     fn policy_lineage_detects_tamper_gap_and_foreign_key() {
         let mut anchors = arr(&p(LINEAGE));
         if let JsonValue::Object(m) = &mut anchors[1] {
-            m.insert("author_id".encode_utf16().collect(), JsonValue::Str("mallory".encode_utf16().collect()));
+            m.insert(JsonKey("author_id".encode_utf16().collect()), JsonValue::Str("mallory".encode_utf16().collect()));
         }
         let v = verify_policy_lineage(&anchors, Some(&key(b'A')));
         assert!(v.errors.iter().any(|e| e.contains("anchor_hash mismatch")), "{:?}", v.errors);
@@ -680,8 +680,8 @@ mod tests {
         // Policy edited and policy_digest left stale.
         let mut anchors = arr(&p(LINEAGE));
         if let JsonValue::Object(m) = &mut anchors[1] {
-            if let Some(JsonValue::Object(pol)) = m.get_mut(&"policy".encode_utf16().collect::<Vec<u16>>()) {
-                pol.insert("amount_max".encode_utf16().collect(), JsonValue::Str("100".encode_utf16().collect()));
+            if let Some(JsonValue::Object(pol)) = m.get_mut(&JsonKey("policy".encode_utf16().collect::<Vec<u16>>())) {
+                pol.insert(JsonKey("amount_max".encode_utf16().collect()), JsonValue::Str("100".encode_utf16().collect()));
             }
         }
         let v = verify_policy_lineage(&anchors, Some(&key(b'A')));
@@ -1233,5 +1233,107 @@ mod tests {
         assert!(dbg.contains("Bool(true)"));
         assert!(dbg.contains(r#"Int("1")"#));
         assert!(dbg.contains("Float(1.5)"));
+    }
+
+    #[test]
+    fn json_key_cmp_matches_std_vec_u16_exhaustive_and_random() {
+        // Exhaustive over all sequences of length 0..=3 over a 9-symbol representative
+        // alphabet (820 sequences -> 672,400 ordered pairs).
+        let alphabet: [u16; 9] = [0x0000, 0x0001, 0x007F, 0x0080, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xFFFF];
+        let mut seqs: Vec<Vec<u16>> = Vec::with_capacity(820);
+        seqs.push(Vec::new());
+        for &a in &alphabet {
+            seqs.push(vec![a]);
+            for &b in &alphabet {
+                seqs.push(vec![a, b]);
+                for &c in &alphabet {
+                    seqs.push(vec![a, b, c]);
+                }
+            }
+        }
+        assert_eq!(seqs.len(), 820);
+        let mut exhaustive_pairs: u64 = 0;
+        for a in &seqs {
+            let ka = JsonKey(a.clone());
+            for b in &seqs {
+                let kb = JsonKey(b.clone());
+                let std_ord = a.cmp(b);
+                assert_eq!(ka.cmp(&kb), std_ord, "cmp mismatch on {:?} vs {:?}", a, b);
+                assert_eq!(ka.partial_cmp(&kb), Some(std_ord));
+                assert_eq!(ka == kb, a == b);
+                exhaustive_pairs += 1;
+            }
+        }
+        assert_eq!(exhaustive_pairs, 672_400);
+
+        // Deterministic PRNG randomized run: 1,000,000 pairs of length 0..=32 including
+        // shared prefixes, differing-last-code-unit pairs, >0x7F, >0x7FF, and surrogates.
+        let mut state: u64 = 0x5EED_CAFE_1234_5678;
+        let mut next_u64 = || -> u64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let gen_unit = |r: u64| -> u16 {
+            match r & 7 {
+                0 => alphabet[((r >> 3) as usize) % alphabet.len()],
+                1 => ((r >> 3) as u16) & 0x007F,             // ASCII
+                2 => 0x0080 + (((r >> 3) as u16) % 0x0780),  // 0x0080..=0x07FF
+                3 => 0x0800 + (((r >> 3) as u16) % 0xD000),  // 0x0800..=0xD7FF
+                4 => 0xD800 + (((r >> 3) as u16) % 0x0800),  // surrogates 0xD800..=0xDFFF
+                5 => 0xE000 + (((r >> 3) as u16) % 0x2000),  // 0xE000..=0xFFFF (incl. U+FF61)
+                _ => (r >> 3) as u16,                         // full u16
+            }
+        };
+        let mut random_pairs: u64 = 0;
+        for idx in 0..1_000_000u64 {
+            let len_a = (next_u64() % 33) as usize;
+            let mut a = Vec::with_capacity(len_a);
+            for _ in 0..len_a {
+                let r = next_u64();
+                a.push(gen_unit(r));
+            }
+            let b = match idx % 4 {
+                0 => {
+                    // Independent sequence
+                    let len_b = (next_u64() % 33) as usize;
+                    let mut v = Vec::with_capacity(len_b);
+                    for _ in 0..len_b {
+                        let r = next_u64();
+                        v.push(gen_unit(r));
+                    }
+                    v
+                }
+                1 => {
+                    // Shared prefix with different length
+                    let mut v = a.clone();
+                    let extra = (next_u64() % 5) as usize;
+                    for _ in 0..extra {
+                        let r = next_u64();
+                        v.push(gen_unit(r));
+                    }
+                    v
+                }
+                2 => {
+                    // Same length, differing only in last code unit (if non-empty)
+                    let mut v = a.clone();
+                    if let Some(last) = v.last_mut() {
+                        let r = next_u64();
+                        *last = gen_unit(r);
+                    }
+                    v
+                }
+                _ => a.clone(), // Identical
+            };
+            let ka = JsonKey(a.clone());
+            let kb = JsonKey(b.clone());
+            let std_ord = a.cmp(&b);
+            assert_eq!(ka.cmp(&kb), std_ord);
+            assert_eq!(ka.partial_cmp(&kb), Some(std_ord));
+            assert_eq!(ka == kb, a == b);
+            random_pairs += 1;
+        }
+        assert_eq!(random_pairs, 1_000_000);
     }
 }

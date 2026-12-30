@@ -21,7 +21,7 @@ fn evaluate(req: &JsonValue) -> Result<Verdict, String> {
     if let Some(JsonValue::Object(map)) = req.get("trusted_issuers") {
         for (k, v) in map {
             if let Some(vs) = v.as_str() {
-                trusted_issuers.insert(k.clone(), vs);
+                trusted_issuers.insert(k.0.clone(), vs);
             }
         }
     }

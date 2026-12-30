@@ -131,7 +131,7 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
                     JsonValue::Object(map) => {
                         for (k, v) in map {
                             if let Some(vs) = v.as_str() {
-                                trusted_issuers.insert(k.clone(), vs);
+                                trusted_issuers.insert(k.0.clone(), vs);
                             }
                         }
                     }
