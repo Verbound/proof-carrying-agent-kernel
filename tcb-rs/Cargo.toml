@@ -1,6 +1,6 @@
 [package]
 name = "verbound-tcb"
-version = "0.7.0"
+version = "0.14.0"
 edition = "2021"
 authors = ["Alexander Scott Lee"]
 repository = "https://github.com/verbound/proof-carrying-agent-kernel"

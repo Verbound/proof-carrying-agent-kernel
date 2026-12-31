@@ -52,9 +52,11 @@ Verbound does not claim to invent proof-carrying execution or capability securit
 - **Information Flow Control (IFC) & Static Policy Engines** (OPA, AWS Cedar): separating data-flow taint tracking from declarative policy evaluation.
 - **CaMeL (*Defeating Prompt Injections by Design*)** (Debenedetti et al., Google DeepMind / ETH Zurich, 2025 — [arXiv:2503.18813](https://arxiv.org/abs/2503.18813)): separating control and data flows with explicit provenance and capability enforcement for LLM agents.
 - **Design Patterns for Securing LLM Agents against Prompt Injections** (Beurer-Kellner et al., 2025 — [arXiv:2506.08837](https://arxiv.org/abs/2506.08837)): cataloguing structural patterns that constrain agent capabilities by construction.
-- **Proof-Carrying Agent Actions** (*Nature Scientific Reports*, 2026 — [arXiv:2606.04104](https://arxiv.org/abs/2606.04104)): applying proof-carrying verification directly at the agent action boundary.
+- Zexun Wang, "Proof-Carrying Agent Actions: Model-Agnostic Runtime Governance for Heterogeneous Agent Systems", arXiv:2606.04104 (2026) — https://arxiv.org/abs/2606.04104: runtime-neutral governance centered on portable action certificates across heterogeneous agent runtimes.
+- Kadyrbek, N. & Mansurova, M., "Proof carrying agent actions enable verifiable licensing of language model tool use", Scientific Reports (2026), doi:10.1038/s41598-026-74900-x — https://doi.org/10.1038/s41598-026-74900-x: planner-independent checking of typed Action Certificates bound to tool invocations before execution.
+- Previous single citation (corrected in v0.14.0): **Proof-Carrying Agent Actions** (*Nature Scientific Reports*, 2026 — [arXiv:2606.04104](https://arxiv.org/abs/2606.04104)): applying proof-carrying verification directly at the agent action boundary. It conflated these two works into a single entry.
 
-Verbound's goal is to synthesize this lineage into an open-source, production-grade execution kernel that pairs **single-agent capability and provenance checks (Layer 1)** with **multi-agent causal accountability, effect-classified rollback, and symbolic policy verification (Layer 2 and Layer 3 refinement)**.
+Verbound's goal is to synthesize this lineage into an open-source reference-prototype execution kernel (corrected in v0.14.0 from "production-grade"; this repository is a research prototype, not ready for operational deployment) that pairs **single-agent capability and provenance checks (Layer 1)** with **multi-agent causal accountability, effect-classified rollback, and symbolic policy verification (Layer 2 and Layer 3 refinement)**.
 
 ---
 

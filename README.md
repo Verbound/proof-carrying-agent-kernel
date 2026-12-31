@@ -112,7 +112,44 @@ A standalone Python 3 reference implementation of the **Verbound Proof-Carrying 
      - 100 ordering-targeted JSON objects × 2 checks = 200/200 checks (parser output, `BTreeMap` key iteration order, canonical serialization bytes, SHA-256 hashes, HMAC-SHA256 MACs/signatures, and binary CLI `verify_ledger`; 0 diffs) across 9 categories: empty key (10), prefix keys (12), keys differing only in the last code unit (12), code units `>0x7F` and `>0x7FF` (12), lone and paired surrogates as `\uD800`-style escapes (14), keys whose UTF-8 byte order differs from UTF-16 order such as `U+FF61` vs a surrogate pair (12), duplicate keys (12), nested objects (10), and 35-key permutations (6).
      - Rust unit tests: 39/39 passed (0 failed), including 1,672,400 `JsonKey::cmp` vs `Vec<u16>::cmp` pairs (0 mismatches). Rust parity suites: 3/3 passed (41 + 17 + 28 = 86 vectors). Lean `lake build`: succeeded (15 jobs). Python unittest suite: 121/121 passed (0 failed, 0 skipped).
 
-### Reproduce v0.13.0 Verification
+## v0.14 (staged for review)
+
+1. **Pinned toolchains and check-rerun script (`rust-toolchain.toml`, `scripts/reproduce.sh`, `repro/expected-output-v0.14-staged.txt`):**
+   - *Toolchain & dependency pins:* Adds `rust-toolchain.toml` pinning Rust `1.100.1` (`profile = "minimal"`), builds and tests `tcb-rs/` with `cargo --locked` against the committed `tcb-rs/Cargo.lock`, keeps `spec-lean/lean-toolchain` (`leanprover/lean4:v4.37.1`) and `spec-lean/lake-manifest.json` pinned, and pins `cryptography==43.0.0` inside a local Python virtual environment (`.reproduce/venv/`).
+   - *Verus download & checksum provenance:* `scripts/reproduce.sh` downloads the official upstream release `verus-0.2026.12.20.7c69201-x86-linux.zip` from GitHub (`https://github.com/verus-lang/verus/releases/download/release/0.2026.12.20.7c69201/verus-0.2026.12.20.7c69201-x86-linux.zip`) and verifies its SHA-256 (`eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365`, matching GitHub's published release asset digest and our own download). A matching checksum shows only that the downloaded file equals the pinned hash; it does not prove Verus is correct. Verus, its bundled Z3, `vstd`, and `rustc` remain trusted.
+   - *Script behavior:* Fails unless Verus whole-file output contains `verification results:: 140 verified, 0 errors`, runs a text scan (not a proof) for `admit`/`assume`/`external_body`/`assume_specification` outside `//` comments in `tcb-rs/src/decision_core.rs`, runs `cargo build --release --locked` and `cargo test --locked` (checking 39 unit tests, 3/3 parity suites with 41/17/28 vectors, and 0 ignored), builds `spec-lean/` with Lean 4.37.1, runs the 121 Python tests in `.reproduce/venv` (failing if any test is skipped), and runs the 3 example scripts (exit status only). No `curl | sh`, no `sudo`, no vendored binaries, and no telemetry.
+2. **Documentation corrections (not security or behavior changes):**
+   - *Capability-MAC and `ct_eq` wording (documentation correction, not a security fix):* `tcb-rs/src/crypto.rs` `ct_eq` has no data-dependent early return on equal-length inputs (a source-level property, not Verus-proved); a length mismatch returns early; not proved constant-time; compiled timing is not measured. Updated in `README.md`, `tcb-rs/src/lib.rs`, `tcb-rs/src/crypto.rs`, and `docs/threat-model.md` (marking prior "constant-time" descriptions as corrected in v0.14.0), and updated the Python `hmac.compare_digest` control-token wording in `README.md` and `verbound_kernel/mcp_proxy.py`.
+   - *Prior-art citations & manifesto wording:* Split the previously conflated citation in `README.md` and `docs/post-gateway-manifesto.md` into two entries (Zexun Wang, `arXiv:2606.04104`, June 2026; Kadyrbek, N. & Mansurova, M., *Scientific Reports*, `doi:10.1038/s41598-026-74900-x`, October 2026), and replaced "production-grade" in `docs/post-gateway-manifesto.md` with reference-prototype wording (marked corrected in v0.14.0).
+3. **Crate version bump & differential against v0.13.0 (`f2a10c7`):**
+   - Bumped `tcb-rs/Cargo.toml` (and `tcb-rs/Cargo.lock`) package version from `0.7.0` to `0.14.0`. `tcb-rs/src/decision_core.rs` is unchanged from v0.13.0.
+   - Whole-file Verus check on `tcb-rs/src/decision_core.rs` (actual run): **140 verified, 0 errors**; text scan found 0 `admit`/`assume`/`external_body`/`assume_specification` tokens outside `//` comments.
+   - Byte-for-byte differential (stdout, stderr, exit code) against a clean v0.13.0 (`f2a10c7`) build achieved **473/473 exact matches (0 diffs)**: 177/177 ledger cases, 96/96 non-ledger ops/parity vectors/CLI edge cases, and 200/200 ordering-targeted checks across all 9 categories; `--version` on stdin `{}` also matched identically (`rc=2`, `verbound-tcb` reads JSON on stdin and does not print a version string). Testing evidence only, not formal verification.
+
+### Rerun the Checks (v0.14, staged for review)
+
+`scripts/reproduce.sh` reruns the Verus source check, Rust build/tests, Lean 4 build, Python tests, and example scripts from a checkout of this repository.
+
+- **Supported platform:** Linux `x86_64` with glibc.
+- **Prerequisites on `PATH`:** `bash`, `curl`, `sha256sum`, `unzip`, `tar`, `git`, `python3` (>=3.9, with `venv`), a C linker (`cc`), and `rustup`.
+- **Network & disk needs:** Network access to `github.com`, `static.rust-lang.org`, `crates.io`, `releases.lean-lang.org`, and `pypi.org`; approximately **5 GB** of free disk space.
+- **What `scripts/reproduce.sh` installs, and where** (no `sudo`, no `curl | sh`, no vendored binaries, no telemetry):
+  - `.reproduce/verus/`: Verus `0.2026.12.20.7c69201` (`x86-linux`), verified against SHA-256 `eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365`.
+  - `.reproduce/elan/`: `elan` `4.5.0` (verified against SHA-256 `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4`) + Lean `4.37.1` (only if `elan` is not already on `PATH`).
+  - `.reproduce/venv/`: Python virtual environment with `cryptography==43.0.0` pinned.
+  - `.reproduce/logs/`: Per-step command logs.
+  - `RUSTUP_HOME`: Installs Rust `1.100.1` (`--profile minimal`) if not present; does not install `rustup` itself or change your default toolchain.
+  - `CARGO_HOME`, `tcb-rs/target/`, `spec-lean/.lake/`: Locked crate downloads and build artifacts.
+
+```bash
+bash scripts/reproduce.sh
+```
+
+- **Observed runs (our own runs, not independent third-party reproduction):**
+  - We ran `scripts/reproduce.sh` from a clean checkout in a fresh, isolated `HOME`/`CARGO_HOME`/`RUSTUP_HOME` on **Debian GNU/Linux 13 (trixie) `x86_64`** (`glibc 2.41`) on Dec 31, 2026, on tree 2a2b10d13d303a06baad4f356b6ad9553de1c961 (the commit that adds this log without repro/expected-output-v0.14-staged.txt, and with this README tree hash restored to a 40-zero placeholder; verify with git read-tree/rm/write-tree as described in the log), and all recorded steps matched the expected output (full log: `repro/expected-output-v0.14-staged.txt`).
+- **Not claimed:** Ubuntu, including the native GitHub `ubuntu-24.04` runner, has not been tested; no other OS or architecture outside Debian 13 `x86_64` (including ARM, macOS, and Windows) has been tested. Nothing new is proved; this is not a claim about the compiled binary or about bit-for-bit reproducible builds; not independent verification, audit, or third-party reproduction. Any recorded run log is our own run, not a proof. Verus, Z3, rustc, vstd, Lean, elan, rustup, Python, and cryptography remain trusted. No guarantee that upstream download URLs remain available; a checksum match shows only hash equality, not Verus correctness; and all v0.13.0 carry-forward limits remain unchanged (`btree_map_inv` and equal-length assembly preconditions, unchecked `json.rs` parser, unchecked `crypto.rs`/`ed25519-dalek`/`verifier.rs`/`main.rs`, unchecked compiled binary, and unmeasured timing).
+
+Manual commands (equivalent steps if running without the script):
 
 Build the Rust verifier and Lean 4 decision core **first**, then run the full Python suite so all Rust and Lean differential tests execute without skipping:
 
@@ -121,7 +158,7 @@ Build the Rust verifier and Lean 4 decision core **first**, then run the full Py
 verus --crate-type=lib tcb-rs/src/decision_core.rs  # expected: 140 verified, 0 errors
 
 # 2. Build & test Rust verifier (39 unit tests + 41 v0.2 + 17 Ed25519 + 28 stock-ledger parity vectors)
-cd tcb-rs && cargo build --release && cargo test && cd ..
+cd tcb-rs && cargo build --release --locked && cargo test --locked && cd ..
 
 # 3. Build Lean 4 specification & executable decision core (requires elan / Lean 4.37.1)
 cd spec-lean && lake build && cd ..
@@ -191,7 +228,7 @@ python3 -W error::ResourceWarning -m unittest discover -s verbound_kernel -p 'te
 python3 -m verbound_kernel.benchmark
 
 # Build and test the Rust Layer 1 verifier (std v0.2 core + ed25519-dalek certificates) + parity vectors
-cd tcb-rs && cargo build --release && cargo test && cd ..
+cd tcb-rs && cargo build --release --locked && cargo test --locked && cd ..
 
 # Start the out-of-process stdio JSON-RPC kernel boundary server
 python3 -m verbound_kernel.boundary
@@ -264,7 +301,9 @@ Verbound builds directly on established systems security and recent agent-securi
 - **Request-Level Policy Engines** (OPA / AWS Cedar)
 - **CaMeL (*Defeating Prompt Injections by Design*)** (Debenedetti et al., 2025 — `arXiv:2503.18813`)
 - **Design Patterns for Securing LLM Agents against Prompt Injections** (Beurer-Kellner et al., 2025 — `arXiv:2506.08837`)
-- **Proof-Carrying Agent Actions** (*Nature Scientific Reports*, 2026 — `arXiv:2606.04104`)
+- Zexun Wang, "Proof-Carrying Agent Actions: Model-Agnostic Runtime Governance for Heterogeneous Agent Systems", arXiv:2606.04104 (2026) — https://arxiv.org/abs/2606.04104
+- Kadyrbek, N. & Mansurova, M., "Proof carrying agent actions enable verifiable licensing of language model tool use", Scientific Reports (2026), doi:10.1038/s41598-026-74900-x — https://doi.org/10.1038/s41598-026-74900-x
+- Previous single citation (corrected in v0.14.0): **Proof-Carrying Agent Actions** (*Nature Scientific Reports*, 2026 — `arXiv:2606.04104`) conflated these two works into a single entry.
 
 ---
 
@@ -274,7 +313,7 @@ Verbound builds directly on established systems security and recent agent-securi
 
 A Rust port of the Layer 1 verification checks (`std`-only for the four v0.2 ops below; v0.3 adds `ed25519-dalek` for `verify_certificate`; in v0.7 the crate uses `vstd` for the `decision_core.rs` module, in addition to `ed25519-dalek`). It reads one JSON request (or an array of requests) on stdin and writes `{"ok": bool, "errors": [...]}`:
 
-- `verify_capability_chain`: HMAC-SHA256 capability MACs (constant-time comparison), attenuate-only ancestry (actions, resources, recipients, `max_amount`, `expires_at`, `single_use`), revocation of any ancestor, consumption, and expiry.
+- `verify_capability_chain`: HMAC-SHA256 capability MACs (`ct_eq` has no data-dependent early return on equal-length inputs — a source-level property, not Verus-proved; a length mismatch returns early; not proved constant-time; compiled timing is not measured; corrected in v0.14.0 from "constant-time comparison"), attenuate-only ancestry (actions, resources, recipients, `max_amount`, `expires_at`, `single_use`), revocation of any ancestor, consumption, and expiry.
 - `verify_proof`: proof seal, policy digest, state-root and history-hash freshness, capability binding, holder and action checks.
 - `verify_ledger`: SHA-256 hash chain, sequence continuity, and per-entry HMAC signatures.
 - `verify_policy_lineage`: anchor hash chain, HMAC signatures, policy digests, and monotonic non-relaxation against the root and previous policy.
@@ -299,7 +338,7 @@ The proxy is a separate OS process that launches the upstream stdio MCP server a
 - Capability ancestry, policy bounds, state-root freshness, provenance, effect class, and cumulative/rate budgets are checked before the call is forwarded upstream. Rejected calls never reach the upstream server and are logged to `CausalLedger`.
 - Upstream results are stamped with HMAC-signed `external_untrusted` provenance envelopes (`_verbound_provenance`). A later privileged call that passes such an envelope in a privileged argument (for example a recipient suggested by a fetched email) is deterministically blocked.
 - Control-plane methods (`verbound/issue_capability`, `verbound/delegate_capability`, `verbound/mint_trusted`, `verbound/set_lineage_budget`, `verbound/set_principal_budget`, `verbound/ledger_status`) support multi-agent delegation demos in which an orchestrator and a worker share one lineage budget and one signed audit chain.
-- **Operator control-plane token:** because `verbound/*` RPCs share the client stdio channel, every `verbound/*` request must carry `params.control_token` matching the operator token configured on the proxy (constructor argument or the `VERBOUND_CONTROL_TOKEN` environment variable), compared in constant time. If no operator token is configured, or the token is missing or wrong, the request is refused with error `-32003` (`verbound_control_unauthorized`) and logged as a `rejection`. Agent `tools/call` requests need no control token and are still fully checked. In production the operator control plane should also be separated onto a distinct channel or socket that agents cannot write to.
+- **Operator control-plane token:** because `verbound/*` RPCs share the client stdio channel, every `verbound/*` request must carry `params.control_token` matching the operator token configured on the proxy (constructor argument or the `VERBOUND_CONTROL_TOKEN` environment variable), compared via Python `hmac.compare_digest` (not proved constant-time; runtime timing is not measured; corrected in v0.14.0 from "compared in constant time"). If no operator token is configured, or the token is missing or wrong, the request is refused with error `-32003` (`verbound_control_unauthorized`) and logged as a `rejection`. Agent `tools/call` requests need no control token and are still fully checked. In production the operator control plane should also be separated onto a distinct channel or socket that agents cannot write to.
 - **Notifications:** JSON-RPC messages without an `id` are forwarded upstream only if they are allowlisted MCP client notifications (`notifications/initialized`, `notifications/cancelled`, `notifications/progress`, `notifications/roots/list_changed`). Any other id-less message, including a notification-form `tools/call`, is dropped, never forwarded, and logged as `rejection` / `mcp_notification_blocked`.
 
 This is a prototype adapter for stdio MCP servers, not a production MCP gateway.

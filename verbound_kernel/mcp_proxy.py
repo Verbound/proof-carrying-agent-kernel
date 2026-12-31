@@ -560,7 +560,7 @@ class MCPProxyServer:
             }
 
     def _control_authorized(self, params: Any) -> bool:
-        """Constant-time check of the operator control token; fails closed if unconfigured."""
+        """Check of the operator control token via hmac.compare_digest (not proved constant-time; runtime timing is not measured; fails closed if unconfigured; corrected in v0.14.0 from "Constant-time check of the operator control token")."""
         expected = self._control_token
         if not expected or not isinstance(params, Mapping):
             return False

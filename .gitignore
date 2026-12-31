@@ -7,3 +7,5 @@ __pycache__/
 .venv/
 tcb-rs/target/
 spec-lean/.lake/
+.reproduce/
+reproduce-output.txt

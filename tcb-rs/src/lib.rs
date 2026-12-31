@@ -1,7 +1,7 @@
 //! Verbound `verbound-tcb`: Rust Layer 1 verifier prototype (`std`-only v0.2 core + `ed25519-dalek` certificates; in v0.7 the crate uses `vstd` for the `decision_core.rs` module, in addition to `ed25519-dalek`).
 //!
 //! Modules:
-//! * [\`crypto\`]: SHA-256, HMAC-SHA256, constant-time comparison.
+//! * [\`crypto\`]: SHA-256, HMAC-SHA256, `ct_eq` (`ct_eq` has no data-dependent early return on equal-length inputs — a source-level property, not Verus-proved; a length mismatch returns early; not proved constant-time; compiled timing is not measured; corrected in v0.14.0 from "constant-time comparison").
 //! * [\`json\`]: JSON parser and Python-compatible canonical serializer.
 //! * [\`verifier\`]: capability chains, action proofs, causal ledger, policy lineage.
 

@@ -1,0 +1,70 @@
+# Expected output log for scripts/reproduce.sh — v0.14 (staged for review)
+#
+# Observation only (our own run, not independent third-party reproduction).
+# A passing run shows only that scripts/reproduce.sh observed the expected
+# outputs on the recorded environment and code-tree state; it is not formal
+# verification of Verus, rustc, the compiled binary, or the host environment.
+
+## Run 1 — Clean isolated Debian 13 x86_64 host
+- Code-tree state tested: 2a2b10d13d303a06baad4f356b6ad9553de1c961
+- The run preceded the commit that adds this log. A commit cannot record its
+  own hash, and README.md cannot record the hash of a tree containing that same
+  README. In the tested content, README.md line 149 contained the 40-zero
+  placeholder 0000000000000000000000000000000000000000 instead of the tree hash.
+  After the run, that placeholder was replaced with the tested tree hash above.
+
+To recompute the tested tree, start from the commit that adds this log and run
+the following from the repository root. A temporary worktree and a separate Git
+index leave the current checkout unchanged. The first git write-tree prints the
+tree without this log; the second prints the tested tree.
+
+```bash
+C=$(git log --diff-filter=A --format=%H -- repro/expected-output-v0.14-staged.txt | tail -1)
+T=$(mktemp -d)
+git worktree add --detach "$T/repo" "$C"
+(
+  cd "$T/repo"
+  export GIT_INDEX_FILE="$T/index"
+  git read-tree "$C"
+  git rm --cached -q repro/expected-output-v0.14-staged.txt
+  git write-tree
+  python3 - <<'PY'
+from pathlib import Path
+p = Path("README.md")
+lines = p.read_text().splitlines(keepends=True)
+old = "on tree 2a2b10d13d303a06baad4f356b6ad9553de1c961 ("
+assert lines[148].count(old) == 1
+lines[148] = lines[148].replace(old, "on tree 0000000000000000000000000000000000000000 (")
+p.write_text("".join(lines))
+PY
+  BLOB=$(git hash-object -w README.md)
+  git update-index --cacheinfo 100644,"$BLOB",README.md
+  git write-tree
+)
+git worktree remove --force "$T/repo"
+rm -rf "$T"
+```
+
+- Date: 2026-12-31 16:44:09 EST (America/New_York)
+- Machine: Linux x86_64; kernel 6.12.115+
+- OS / glibc: Debian GNU/Linux 13 (trixie), ldd (Debian GLIBC 2.41-12+deb13u6) 2.41
+- Environment: env -i with fresh isolated HOME, CARGO_HOME, and RUSTUP_HOME;
+  export of the tested Git tree.
+
+```text
+===== reproduce.sh summary =====
+platform                     PASS  Linux x86_64; Debian GNU/Linux 13 (trixie); ldd (Debian GLIBC 2.41-12+deb13u6) 2.41
+rust-toolchain               PASS  rustc 1.100.1 (20ddd0171 2026-11-25)
+verus-checksum               PASS  verus-0.2026.12.20.7c69201-x86-linux.zip sha256 eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365
+verus-version                PASS  Verus Version: 0.2026.12.20.7c69201 Profile: release Platform: linux_x86_64 Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)
+verus-source-check           PASS  verification results:: 140 verified, 0 errors
+text-scan (not proof)        PASS  no admit/assume/external_body/assume_specification tokens outside // comments in decision_core.rs
+cargo-build                  PASS  release, --locked
+cargo-test                   PASS  39 unit tests passed; 3/3 parity suites passed; 0 ignored (vector files: 41 v0.2, 17 Ed25519, 28 stock-ledger)
+elan-checksum                PASS  elan-x86_64-unknown-linux-gnu.tar.gz sha256 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+lean-build                   PASS  Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)
+python-env                   PASS  Python 3.13.5; venv cryptography 43.0.0
+python-tests                 PASS  Ran 121 tests in 5.125s; OK; 0 skipped
+examples                     PASS  3 scripts exited 0 (output not compared)
+RESULT: all recorded steps matched the expected output
+```

@@ -1,0 +1,9 @@
+# Pins the Rust toolchain that cargo/rustc use inside this repository (build and tests).
+# Verus 0.2026.12.20.7c69201 separately requires the same toolchain,
+# 1.100.1-x86_64-unknown-linux-gnu, via rustup (its source rust-toolchain.toml at
+# commit 7c69201 pins channel "1.100.1"). Verus is not launched through the rustup
+# proxy, so this file does not control which toolchain Verus uses; scripts/reproduce.sh
+# installs 1.100.1 explicitly and checks "verus --version".
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

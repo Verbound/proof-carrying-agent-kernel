@@ -193,11 +193,12 @@ pub fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
     hex_encode(&hmac_sha256(key, msg))
 }
 
-/// Constant-time equality for MAC / digest comparison.
+/// Byte-slice equality for MAC / digest comparison (documentation corrected in v0.14.0
+/// from "Constant-time equality"; not a security fix).
 ///
-/// Length mismatch returns false immediately (lengths are not secret here:
-/// all compared values are fixed-length hex digests). The byte comparison
-/// itself accumulates differences without early exit.
+/// `ct_eq` has no data-dependent early return on equal-length inputs (a source-level
+/// property, not Verus-proved); a length mismatch returns early; not proved
+/// constant-time; compiled timing is not measured.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
