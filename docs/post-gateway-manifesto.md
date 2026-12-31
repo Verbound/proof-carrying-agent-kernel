@@ -133,7 +133,7 @@ We keep this long-horizon theory explicitly separated from Verbound's commercial
 
 Ideas without runnable code are easy to dismiss, and prototypes misrepresented as production systems deserve to be dismissed. Here is the exact line between what is live in the repository today and what Verbound is building next:
 
-### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary + v0.2–v0.13.0 Capabilities
+### Live Today: Hardened Python Reference Prototype + Out-of-Process IPC Boundary + v0.2–v0.14.0 Capabilities
 The open-source repository (`proof-carrying-agent-kernel`, with Python 3 stdlib-only v0.2 core modules, a Rust Layer 1 verifier that is `std`-only for v0.2 checks and adds `ed25519-dalek` for Ed25519 certificates and signed stock replenishments, and in v0.7 uses `vstd` for the `decision_core.rs` module, in addition to `ed25519-dalek`, alongside Python `cryptography`, 121 passing Python unit tests with zero warnings, 39 Rust library unit tests + 86 cross-language parity vectors, a machine-checked Lean 4 core specification, and 8/8 3-way benchmark scenarios) implements:
 - Boundary-owned `ProvenanceAuthority` with HMAC-authenticated frozen `TrackedValue`s (rejecting unwrapped/forged provenance) and per-action privileged-argument checks (`write_record.value`);
 - Immutable `CapabilityToken`s and `ActionProof`s with full attenuate-only ancestry walks (including `max_amount` and expiry) and `RLock`-atomic execution preventing concurrent TOCTOU double-spend;

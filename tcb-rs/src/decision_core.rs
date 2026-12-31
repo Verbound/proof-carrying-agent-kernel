@@ -1,4 +1,4 @@
-//! Verbound v0.13.0 — Verus-checked Rust decision core.
+//! Verbound v0.14.0 — Verus-checked Rust decision core.
 //!
 //! This module is called by `verifier.rs` inside `verbound-tcb` for:
 //! 1. `decide_capability_chain`

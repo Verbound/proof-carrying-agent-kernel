@@ -1,6 +1,6 @@
 # Workflow to rerun Verbound kernel checks on ubuntu-24.04 via scripts/reproduce.sh.
-# Enabling or running this workflow on the public repository requires separate
-# release-time authorization from Alexander Scott Lee.
+# Workflow trigger: manual-only (workflow_dispatch); not run on GitHub as of this release.
+# Each run on the public repository requires separate authorization from Alexander Scott Lee.
 # A passing run indicates only "CI run passed on <commit>" on GitHub's runner,
 # not formal verification or independent third-party reproduction.
 name: reproduce
