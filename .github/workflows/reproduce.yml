@@ -1,0 +1,43 @@
+# Workflow to rerun Verbound kernel checks on ubuntu-24.04 via scripts/reproduce.sh.
+# Enabling or running this workflow on the public repository requires separate
+# release-time authorization from Alexander Scott Lee.
+# A passing run indicates only "CI run passed on <commit>" on GitHub's runner,
+# not formal verification or independent third-party reproduction.
+name: reproduce
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record runner and preinstalled tool versions
+        run: |
+          uname -a
+          . /etc/os-release && echo "$PRETTY_NAME"
+          rustup --version
+          rustup toolchain list
+          python3 --version
+
+      - name: Run scripts/reproduce.sh
+        shell: bash
+        run: set -o pipefail; bash scripts/reproduce.sh 2>&1 | tee reproduce-output.txt
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproduce-logs-${{ github.sha }}
+          path: |
+            reproduce-output.txt
+            .reproduce/logs/
+          if-no-files-found: error
