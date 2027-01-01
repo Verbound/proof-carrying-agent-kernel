@@ -48,7 +48,7 @@ RUSTUP_INIT_SHA256="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f36
 PY_CRYPTOGRAPHY_VER="43.0.0"
 PY_CRYPTOGRAPHY="cryptography==${PY_CRYPTOGRAPHY_VER}"
 
-EXPECT_VERUS="verification results:: 195 verified, 0 errors"
+EXPECT_VERUS="verification results:: 200 verified, 0 errors"
 EXPECT_UNIT=41
 EXPECT_PY=128
 
