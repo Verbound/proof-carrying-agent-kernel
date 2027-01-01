@@ -284,5 +284,94 @@ class TestVerboundCLI(unittest.TestCase):
                 self.assertEqual(res.returncode, 2, f"case {fname} did not fail closed: {res.stdout} {res.stderr}")
                 self.assertIn("failed to load --policy", res.stderr)
 
+    def test_policy_non_decimal_bounds_raise_type_error(self) -> None:
+        import dataclasses
+        from decimal import Decimal
+        from verbound_kernel.capabilities import Policy
+
+        base = {
+            "allowed_actions": frozenset({"send_wire"}),
+            "resource_allowlist": frozenset({"treasury"}),
+            "recipient_allowlist": frozenset({"vendor_a"}),
+            "amount_min": Decimal("1"),
+            "amount_max": Decimal("50"),
+        }
+        policy = Policy(**base)
+        for bound in ("amount_min", "amount_max"):
+            for value in (5, 5.5, "5", True, False, None):
+                with self.subTest(bound=bound, value=value, construction="direct"):
+                    with self.assertRaises(TypeError) as direct:
+                        Policy(**{**base, bound: value})
+                    self.assertEqual(str(direct.exception), "Policy amount bounds must be Decimal instances")
+                with self.subTest(bound=bound, value=value, construction="replace"):
+                    with self.assertRaises(TypeError) as copied:
+                        dataclasses.replace(policy, **{bound: value})
+                    self.assertEqual(str(copied.exception), "Policy amount bounds must be Decimal instances")
+
+        decimal_copy = dataclasses.replace(policy, amount_min=Decimal("2"), amount_max=Decimal("40"))
+        self.assertEqual((decimal_copy.amount_min, decimal_copy.amount_max), (Decimal("2"), Decimal("40")))
+        for value, expected in ((5, Decimal("5")), (5.5, Decimal("5.5")), ("5", Decimal("5"))):
+            with self.subTest(converted=value):
+                data = policy.to_dict()
+                data["amount_min"] = value
+                data["amount_max"] = value
+                converted = Policy.from_dict(data)
+                self.assertIsInstance(converted.amount_min, Decimal)
+                self.assertIsInstance(converted.amount_max, Decimal)
+                self.assertEqual((converted.amount_min, converted.amount_max), (expected, expected))
+
+    def test_wrap_custom_policy_duplicate_keys_last_occurrence_wins(self) -> None:
+        import contextlib
+        import sqlite3
+        from verbound_kernel.capabilities import Policy
+        from verbound_kernel.cli import _load_policy_file
+
+        restricted = {
+            "allowed_actions": ["query_balance"],
+            "resource_allowlist": ["treasury"],
+            "recipient_allowlist": ["vendor_a"],
+            "amount_min": "1",
+            "amount_max": "10",
+        }
+        expanded = dict(restricted, allowed_actions=["query_balance", "send_wire"], amount_max="50")
+        orders = ((restricted, expanded), (expanded, restricted))
+        with tempfile.TemporaryDirectory() as td:
+            for i, (first, last) in enumerate(orders):
+                with self.subTest(order=i, last_allowed_actions=last["allowed_actions"]):
+                    pol_path = Path(td) / f"policy-{i}.json"
+                    db_path = Path(td) / f"wrap-{i}.db"
+                    text = json.dumps(first)
+                    text = (
+                        text[:-1]
+                        + ', "allowed_actions": ' + json.dumps(last["allowed_actions"])
+                        + ', "amount_max": ' + json.dumps(last["amount_max"])
+                        + "}"
+                    )
+                    self.assertEqual(text.count('"allowed_actions"'), 2)
+                    self.assertEqual(text.count('"amount_max"'), 2)
+                    pol_path.write_text(text, encoding="utf-8")
+
+                    expected = Policy.from_dict(last)
+                    earlier = Policy.from_dict(first)
+                    loaded = _load_policy_file(str(pol_path))
+                    self.assertEqual(loaded, expected)
+                    self.assertNotEqual(loaded, earlier)
+
+                    proc = subprocess.run(
+                        [
+                            sys.executable, "-m", "verbound_kernel", "wrap",
+                            "--db", str(db_path), "--policy", str(pol_path), "--mock-upstream",
+                        ],
+                        cwd=str(REPO_ROOT),
+                        input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}) + "\n",
+                        text=True, capture_output=True, check=False, timeout=15,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                    with contextlib.closing(sqlite3.connect(db_path)) as conn:
+                        rows = conn.execute("SELECT seq, policy_digest FROM policy_anchors").fetchall()
+                    self.assertEqual(rows, [(0, expected.digest())])
+                    self.assertNotEqual(rows, [(0, earlier.digest())])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -50,7 +50,7 @@ PY_CRYPTOGRAPHY="cryptography==${PY_CRYPTOGRAPHY_VER}"
 
 EXPECT_VERUS="verification results:: 195 verified, 0 errors"
 EXPECT_UNIT=41
-EXPECT_PY=126
+EXPECT_PY=128
 
 VERUS_ONLY=0; KEEP_GOING=0; OFFLINE_DIR=""
 while [ $# -gt 0 ]; do
