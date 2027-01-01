@@ -63,7 +63,7 @@ from .mcp_proxy import (
     MockMCPToolServer,
 )
 
-__version__ = "0.6.0"
+__version__ = "0.15.0"
 __all__ = [
     "ActionProof",
     "ActionRequest",

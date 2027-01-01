@@ -48,9 +48,9 @@ RUSTUP_INIT_SHA256="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f36
 PY_CRYPTOGRAPHY_VER="43.0.0"
 PY_CRYPTOGRAPHY="cryptography==${PY_CRYPTOGRAPHY_VER}"
 
-EXPECT_VERUS="verification results:: 140 verified, 0 errors"
-EXPECT_UNIT=39
-EXPECT_PY=121
+EXPECT_VERUS="verification results:: 195 verified, 0 errors"
+EXPECT_UNIT=41
+EXPECT_PY=126
 
 VERUS_ONLY=0; KEEP_GOING=0; OFFLINE_DIR=""
 while [ $# -gt 0 ]; do

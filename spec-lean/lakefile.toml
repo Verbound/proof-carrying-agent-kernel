@@ -1,5 +1,5 @@
 name = "VerboundSpec"
-version = "0.6.0"
+version = "0.15.0"
 defaultTargets = ["VerboundSpec", "verbound-decide-lean"]
 
 [[lean_lib]]
