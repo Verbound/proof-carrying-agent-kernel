@@ -87,7 +87,7 @@ In concrete systems terms:
 5. **Cryptographically Authenticated Data Provenance.**  
    Ingress boundaries mint HMAC-authenticated provenance tags distinguishing principal-authorized inputs from untrusted external data. Unwrapping and re-wrapping a value without the boundary's secret fails verification. Policies enforce trusted provenance per action (including privileged write payloads such as `write_record.value`).
 6. **Cumulative & Rate-Bounded Budgets.**  
-   Policies extend per-call bounds with sliding-window cumulative and rate-limited budgets, recorded in the SQLite WAL ledger in the v0.2 prototype, so split-call sequences routed through the kernel are metered against spend or call caps (subject to the disclosed local-SQLite and restart-persistence boundaries). Distributed budget coordination remains on the production roadmap.
+   Policies extend per-call bounds with sliding-window cumulative and rate-limited budgets, recorded in the SQLite WAL ledger in the v0.2 prototype, so split-call sequences routed through the kernel are metered against spend or call caps (subject to the disclosed local-SQLite and restart-persistence boundaries). Distributed budget coordination remains a target.
 
 ---
 
@@ -98,7 +98,7 @@ Single-agent enforcement is necessary, not sufficient. When enterprises deploy h
 Layer 2 defines four fleet-level invariants enforced at the kernel boundary:
 
 ### I-1: Counterfactual Auditability
-Every transition committed through the reference kernel records structured causal lineage—proof digest, parent hash, before/after state roots, and counterfactual diff—in durable, hash-chained, HMAC-signed storage (SQLite WAL in the Python reference; externally anchored Ed25519 transparency logs in the Rust production target).
+Every transition committed through the reference kernel records structured causal lineage—proof digest, parent hash, before/after state roots, and counterfactual diff—in durable, hash-chained, HMAC-signed storage (SQLite WAL in the Python reference; externally anchored Ed25519 transparency logs in the Rust target).
 
 ### I-2: Reversible Boundary Permeability
 Every registered tool handler declares an explicit `EffectClass`:
@@ -166,17 +166,13 @@ The open-source repository (`proof-carrying-agent-kernel`, with Python 3 stdlib-
 
 These are research aims, not commitments or timelines; nothing here is built or claimed.
 
-The production build targets an isolated **Rust + formal/SMT (Z3 / Lean 4 / Verus) verification kernel** with HSM-backed keys, distributed cumulative/rate budgets, externally anchored audit logs, coalition-aware leases, benchmarked microsecond-class latency (aim), and deployment adapters (aim) for MCP, REST, SQL, and cloud APIs.
+The long-term target (aim; not built) is an isolated **Rust + formal/SMT (Z3 / Lean 4 / Verus) verification kernel** with HSM-backed keys, distributed cumulative/rate budgets, externally anchored audit logs, coalition-aware leases, benchmarked microsecond-class latency (aim), and deployment adapters (aim) for MCP, REST, SQL, and cloud APIs.
 
 ---
 
-## VII. Call to Builders, Researchers, and Design Partners
+## VII. Feedback
 
-I am building Verbound in the open and looking for three groups right now:
-
-1. **Founding Formal-Methods & Systems Engineers:** If you build in Rust, Lean 4, Verus, Coq, Z3, capability kernels, or verified runtimes and want to own the production kernel architecture from line one, let's talk.
-2. **Security & Exploit Researchers:** Clone the prototype, read the threat model and disclosed residual risks in [`docs/threat-model.md`](threat-model.md), and push on the capability, provenance, IPC boundary, and causal-invariant model. Concrete counterexamples directly shape future versions.
-3. **Enterprise CISOs & Heads of AI:** If your team is evaluating how to safely govern high-stakes agent workflows (treasury, infrastructure, IAM, or regulated pipelines), I am convening a small group of founding design partners for collaborative threat-modeling and architecture sessions to shape the first production adapters.
+Verbound is built in the open. Clone the prototype, read the threat model and disclosed residual risks in docs/threat-model.md, and push on the capability, provenance, IPC boundary, and causal-invariant model. Report counterexamples through GitHub issues. Concrete counterexamples directly shape future versions.
 
 ---
 

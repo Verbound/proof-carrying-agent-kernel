@@ -1,7 +1,7 @@
 # Expected output log for scripts/reproduce.sh — v0.15.0
 
 ## Run on an export of a clean checkout
-- Code-tree state tested: aa9f5570cfa2954c9c22e8d0b0e21bf1f519b777
+- Code-tree state tested: 5e4aeb99e0b8a75672891ccf43bc6e0820d28513
 - The run preceded the release commit that contains this log. The tested content
   is the v0.15.0 release commit without this log file.
 
@@ -21,7 +21,7 @@ unchanged; git write-tree prints the tested tree hash.
 )
 ```
 
-- Date: 2027-01-01 02:40:42 EST to 2027-01-01 02:41:43 EST (America/New_York)
+- Date: 2027-01-01 02:45:07 EST to 2027-01-01 02:46:01 EST (America/New_York)
 - OS: Debian GNU/Linux 13 (trixie)
 - glibc: ldd (Debian GLIBC 2.41-12+deb13u6) 2.41
 - Kernel: Linux 6.12.115+ x86_64
@@ -42,7 +42,7 @@ cargo-build                  PASS  release, --locked
 cargo-test                   PASS  41 unit tests passed; 3/3 parity suites passed; 0 ignored (vector files: 41 v0.2, 17 Ed25519, 28 stock-ledger)
 lean-build                   PASS  Lean (version 4.37.1, x86_64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)
 python-env                   PASS  Python 3.13.5; venv cryptography 43.0.0
-python-tests                 PASS  Ran 128 tests in 6.826s; OK; 0 skipped
+python-tests                 PASS  Ran 128 tests in 5.697s; OK; 0 skipped
 examples                     PASS  3 scripts exited 0 (output not compared)
 RESULT: all recorded steps matched the expected output
 ```

@@ -220,17 +220,17 @@ PCAK moves hard blast-radius invariants to a deterministic **execution boundary*
 
 ---
 
-## Long-term target architecture (not built)
+## Current prototype vs. long-term target
 
-These are research aims, not commitments or timelines; nothing here is built or claimed.
+The first two columns describe the built prototype as documented above. Only the last column is a long-term research aim: not built, not a commitment or timeline.
 
-| Capability | Single-Process Python Reference (`verbound_kernel`) | Out-of-Process IPC Boundary (`verbound_kernel.boundary`) | Target Production Architecture (Roadmap) |
+| Capability | Single-Process Python Reference (`verbound_kernel`) | Out-of-Process IPC Boundary (`verbound_kernel.boundary`) | Long-term target (aim; not built) |
 | :--- | :--- | :--- | :--- |
 | **Isolation & Keys** | In-process `ProvenanceAuthority`, `ProofVerifier`, and `CausalLedger` HMAC keys (reference semantics) | OS process boundary over stdio JSON-RPC pipes; agent process never holds signing or provenance secrets | Isolated Rust TCB + HSM/KMS-backed keys |
 | **Provenance** | HMAC-authenticated `TrackedValue` minted by `ProvenanceAuthority`; unwrapping/forging fails MAC check; per-action privileged args (e.g. `write_record.value`) | Kernel process stamps provenance on ingress/tool outputs and verifies MACs on every RPC call | Cryptographically bound provenance at MCP/REST/SQL ingress |
 | **Immutability & Concurrency** | Frozen dataclasses (`CapabilityToken`, `ActionProof`, `TrackedValue`, `LedgerEntry`); `RLock` atomic `execute()` preventing TOCTOU double-spend | Serialized kernel-process execution loop | Lock-free / MVCC state-root CAS in Rust |
 | **I-1 Audit Ledger** | Durable SQLite WAL (`:memory:` default), SHA-256 hash chain + per-entry HMAC-SHA256 signatures | Persisted inside kernel process | Ed25519 signatures + external transparency-log anchoring |
-| **I-2 Effect Classes & Rollback** | `READ_ONLY`, `COMPENSATABLE` (reverse-order compensating sagas + ABA-safe version advance), `IRREVERSIBLE` (dual-principal approval + refusal of silent rollback) | Same semantics over RPC | Production compensating sagas + metered irreversibility budgets |
+| **I-2 Effect Classes & Rollback** | `READ_ONLY`, `COMPENSATABLE` (reverse-order compensating sagas + ABA-safe version advance), `IRREVERSIBLE` (dual-principal approval + refusal of silent rollback) | Same semantics over RPC | Target compensating sagas + metered irreversibility budgets |
 | **I-3 Resource Leases** | Kernel-authenticated `PrincipalCredential` (blocks Sybil string spoofing), wired directly into `execute()` | Same semantics over RPC | Coalition-aware, identity-federated distributed leases |
 | **I-4 & Layer 3 Policy Comparison** | Pure-Python decision procedure (not machine-checked) comparing inclusion and equivalence of abstract `Policy.admits_point` sets over actions, resources, recipients, decimal amounts, and provenance flags, with counterexample witnesses | Same semantics | Z3/SMT + Lean 4 / Verus machine-checked verifier |
 | **Budgets & Adapters** | Per-call policy and capability bounds **plus cumulative and sliding-window rate budgets** per principal and per capability lineage, recorded in SQLite WAL | Stdio JSON-RPC reference runner; **reference stdio MCP proxy** (`mcp_proxy.py`) wrapping a prototype subprocess MCP server | REST, SQL, and cloud IAM adapters; distributed budget coordination |
