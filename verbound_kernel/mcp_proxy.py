@@ -306,16 +306,20 @@ class MCPUpstreamClient:
 # Verbound MCP Proxy Server
 # ---------------------------------------------------------------------------
 
-def _default_mcp_kernel(db_path: str = ":memory:") -> VerboundKernel:
-    policy = Policy(
-        allowed_actions=frozenset({"fetch_email", "send_wire", "query_balance"}),
-        resource_allowlist=frozenset({"treasury", "ops", "inbox"}),
-        recipient_allowlist=frozenset({"vendor_a", "vendor_b", "escrow"}),
-        amount_min=Decimal("1"),
-        amount_max=Decimal("1000"),
-        amount_actions=frozenset({"send_wire"}),
-        privileged_args=frozenset({"resource", "recipient", "amount"}),
-    )
+def _default_mcp_kernel(
+    db_path: str = ":memory:",
+    policy: Policy | None = None,
+) -> VerboundKernel:
+    if policy is None:
+        policy = Policy(
+            allowed_actions=frozenset({"fetch_email", "send_wire", "query_balance"}),
+            resource_allowlist=frozenset({"treasury", "ops", "inbox"}),
+            recipient_allowlist=frozenset({"vendor_a", "vendor_b", "escrow"}),
+            amount_min=Decimal("1"),
+            amount_max=Decimal("1000"),
+            amount_actions=frozenset({"send_wire"}),
+            privileged_args=frozenset({"resource", "recipient", "amount"}),
+        )
     state = WorldState(
         accounts={"treasury": "10000", "ops": "2000", "vendor_a": "0", "vendor_b": "0", "escrow": "0"},
         records={"inbox": "active"},

@@ -23,8 +23,73 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from decimal import InvalidOperation
+
+from .capabilities import Policy
 from .certificates import verify_certificate_with_rust, verify_ed25519_certificate
 from .mcp_proxy import MCPProxyServer, MCPUpstreamClient, _default_mcp_kernel
+
+_ALLOWED_POLICY_KEYS = frozenset({
+    "allowed_actions",
+    "resource_allowlist",
+    "recipient_allowlist",
+    "amount_min",
+    "amount_max",
+    "amount_actions",
+    "privileged_args",
+    "action_privileged_args",
+    "require_trusted_provenance",
+})
+_REQUIRED_POLICY_KEYS = frozenset({
+    "allowed_actions",
+    "resource_allowlist",
+    "recipient_allowlist",
+    "amount_min",
+    "amount_max",
+})
+
+
+def _load_policy_file(path_str: str) -> Policy:
+    """Strictly load and validate an operator-supplied policy JSON file via Policy.from_dict.
+
+    Fails closed (raises ValueError/OSError) on missing files, invalid JSON, unknown
+    keys, missing required keys, wrong field types, or NaN bounds.
+    """
+    raw_text = Path(path_str).read_text(encoding="utf-8")
+    raw = json.loads(raw_text)
+    if not isinstance(raw, dict):
+        raise ValueError("policy JSON must be an object")
+    unknown = set(raw.keys()) - _ALLOWED_POLICY_KEYS
+    if unknown:
+        raise ValueError(f"unknown policy keys: {sorted(unknown)}")
+    missing = _REQUIRED_POLICY_KEYS - set(raw.keys())
+    if missing:
+        raise ValueError(f"missing required policy keys: {sorted(missing)}")
+    for list_key in ("allowed_actions", "resource_allowlist", "recipient_allowlist", "amount_actions", "privileged_args"):
+        if list_key in raw:
+            val = raw[list_key]
+            if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+                raise ValueError(f"policy field {list_key!r} must be a list of strings")
+    for amt_key in ("amount_min", "amount_max"):
+        val = raw[amt_key]
+        if isinstance(val, bool) or not isinstance(val, (str, int, float)):
+            raise ValueError(f"policy field {amt_key!r} must be a decimal string or number")
+    if "require_trusted_provenance" in raw and not isinstance(raw["require_trusted_provenance"], bool):
+        raise ValueError("policy field 'require_trusted_provenance' must be a boolean")
+    if "action_privileged_args" in raw:
+        apa = raw["action_privileged_args"]
+        if not isinstance(apa, list):
+            raise ValueError("policy field 'action_privileged_args' must be a list of [action, [fields...]] pairs")
+        for pair in apa:
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or not isinstance(pair[0], str)
+                or not isinstance(pair[1], list)
+                or not all(isinstance(f, str) for f in pair[1])
+            ):
+                raise ValueError("each entry in 'action_privileged_args' must be [action_str, [field_str, ...]]")
+    return Policy.from_dict(raw)
 
 
 def _cmd_wrap(args: argparse.Namespace) -> int:
@@ -41,8 +106,16 @@ def _cmd_wrap(args: argparse.Namespace) -> int:
         sys.stderr.write("verbound wrap: missing child command (use `-- <cmd ...>` or `--mock-upstream`)\n")
         return 2
 
+    custom_policy: Policy | None = None
+    if args.policy is not None:
+        try:
+            custom_policy = _load_policy_file(args.policy)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError, InvalidOperation) as exc:
+            sys.stderr.write(f"verbound wrap: failed to load --policy {args.policy!r}: {exc}\n")
+            return 2
+
     upstream = MCPUpstreamClient(child_cmd)
-    kernel = _default_mcp_kernel(db_path=args.db)
+    kernel = _default_mcp_kernel(db_path=args.db, policy=custom_policy)
     proxy = MCPProxyServer(
         upstream,
         kernel,
@@ -117,6 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Prototype stdio MCP wrapper using the built-in demo policy (requires _verbound metadata on tools/call)",
     )
     p_wrap.add_argument("--db", default=":memory:", help="SQLite WAL path (default: :memory:)")
+    p_wrap.add_argument("--policy", default=None, help="Path to operator-supplied JSON policy file (fails closed if missing or malformed)")
     p_wrap.add_argument("--control-token", default=None, help="Operator control token for verbound/* RPCs")
     p_wrap.add_argument("--mock-upstream", action="store_true", help="Wrap built-in mock MCP tool server")
     p_wrap.add_argument("child_cmd", nargs=argparse.REMAINDER, help="Child MCP server command after --")

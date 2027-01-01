@@ -144,5 +144,145 @@ class TestVerboundCLI(unittest.TestCase):
                 self.assertFalse(json.loads(r_expired.stdout)["ok"])
 
 
+    def test_wrap_custom_policy_loads_anchors_and_blocks_agent_replacement(self) -> None:
+        import sqlite3
+        from decimal import Decimal
+        from verbound_kernel.capabilities import Policy
+
+        custom_policy = Policy(
+            allowed_actions=frozenset({"query_balance"}),
+            resource_allowlist=frozenset({"treasury"}),
+            recipient_allowlist=frozenset({"vendor_a"}),
+            amount_min=Decimal("1"),
+            amount_max=Decimal("50"),
+            amount_actions=frozenset({"send_wire"}),
+            privileged_args=frozenset({"resource", "recipient", "amount"}),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            pol_path = td_p / "custom_policy.json"
+            db_path = td_p / "wrap.db"
+            pol_path.write_text(json.dumps(custom_policy.to_dict()), encoding="utf-8")
+
+            child = [sys.executable, "-m", "verbound_kernel.mcp_proxy", "--mock-server"]
+            proc = subprocess.Popen(
+                [
+                    sys.executable, "-m", "verbound_kernel", "wrap",
+                    "--db", str(db_path),
+                    "--policy", str(pol_path),
+                    "--", *child,
+                ],
+                cwd=str(REPO_ROOT),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert proc.stdin is not None and proc.stdout is not None
+            try:
+                # 1. Initialize works
+                proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}) + "\n")
+                proc.stdin.flush()
+                init_resp = json.loads(proc.stdout.readline())
+                self.assertIn("result", init_resp)
+
+                # 2. Wrapped agent cannot replace policy via control RPC
+                for mid, method in [(2, "verbound/set_policy"), (3, "verbound/apply_policy_update")]:
+                    proc.stdin.write(
+                        json.dumps({
+                            "jsonrpc": "2.0",
+                            "id": mid,
+                            "method": method,
+                            "params": {"policy": {"allowed_actions": ["send_wire"]}},
+                        }) + "\n"
+                    )
+                    proc.stdin.flush()
+                    resp = json.loads(proc.stdout.readline())
+                    self.assertIn("error", resp)
+
+                # 3. Wrapped agent cannot bypass policy via tools/call
+                proc.stdin.write(
+                    json.dumps({
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "send_wire",
+                            "arguments": {"resource": "treasury", "recipient": "vendor_a", "amount": "10"},
+                        },
+                    }) + "\n"
+                )
+                proc.stdin.flush()
+                call_resp = json.loads(proc.stdout.readline())
+                self.assertIn("error", call_resp)
+                self.assertEqual(call_resp["error"]["message"], "verbound_rejected")
+            finally:
+                proc.stdin.close()
+                proc.stdout.close()
+                if proc.stderr:
+                    proc.stderr.close()
+                proc.wait(timeout=5)
+            self.assertEqual(proc.returncode, 0)
+
+            # 4. Initial policy anchor (seq 0) in SQLite WAL records custom_policy.digest()
+            conn = sqlite3.connect(str(db_path))
+            try:
+                rows = conn.execute("SELECT seq, policy_digest FROM policy_anchors ORDER BY seq").fetchall()
+            finally:
+                conn.close()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0][0], 0)
+            self.assertEqual(rows[0][1], custom_policy.digest())
+
+    def test_wrap_custom_policy_fails_closed_on_missing_or_malformed_file(self) -> None:
+        child = [sys.executable, "-m", "verbound_kernel.mcp_proxy", "--mock-server"]
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # Missing file
+            p_missing = subprocess.run(
+                [sys.executable, "-m", "verbound_kernel", "wrap", "--policy", str(td_p / "nope.json"), "--", *child],
+                cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p_missing.returncode, 2)
+            self.assertIn("failed to load --policy", p_missing.stderr)
+
+            # Malformed cases: invalid JSON, non-object, missing required key, unknown key, wrong type, NaN bound
+            bad_cases = [
+                ("bad_json.json", "{not json"),
+                ("non_obj.json", "[1, 2, 3]"),
+                ("missing_key.json", json.dumps({"allowed_actions": ["query_balance"]})),
+                ("unknown_key.json", json.dumps({
+                    "allowed_actions": ["query_balance"],
+                    "resource_allowlist": ["treasury"],
+                    "recipient_allowlist": ["vendor_a"],
+                    "amount_min": "1",
+                    "amount_max": "10",
+                    "extra_evil_key": True,
+                })),
+                ("bad_type.json", json.dumps({
+                    "allowed_actions": "query_balance",
+                    "resource_allowlist": ["treasury"],
+                    "recipient_allowlist": ["vendor_a"],
+                    "amount_min": "1",
+                    "amount_max": "10",
+                })),
+                ("nan_bound.json", json.dumps({
+                    "allowed_actions": ["query_balance"],
+                    "resource_allowlist": ["treasury"],
+                    "recipient_allowlist": ["vendor_a"],
+                    "amount_min": "NaN",
+                    "amount_max": "10",
+                })),
+            ]
+            for fname, body in bad_cases:
+                fp = td_p / fname
+                fp.write_text(body, encoding="utf-8")
+                res = subprocess.run(
+                    [sys.executable, "-m", "verbound_kernel", "wrap", "--policy", str(fp), "--", *child],
+                    cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(res.returncode, 2, f"case {fname} did not fail closed: {res.stdout} {res.stderr}")
+                self.assertIn("failed to load --policy", res.stderr)
+
 if __name__ == "__main__":
     unittest.main()
