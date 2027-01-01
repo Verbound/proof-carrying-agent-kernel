@@ -969,6 +969,94 @@ class TestI4AndLayer3Symbolic(unittest.TestCase):
         comp = verify_compression_invariance(base, narrow)
         self.assertFalse(comp.equivalent)
 
+    def test_large_bound_witnesses_and_python_optimize_flag(self):
+        # Defect (i) regression: bounds near +/-1E+30 previously collapsed under 28-digit Decimal rounding
+        base_hi = Policy(
+            allowed_actions=frozenset({"transfer"}),
+            resource_allowlist=frozenset({"treasury"}),
+            recipient_allowlist=frozenset({"vendor_a"}),
+            amount_min=Decimal("1E+30"),
+            amount_max=Decimal("Infinity"),
+            amount_actions=frozenset({"transfer"}),
+        )
+        wide = dataclasses.replace(base_hi, amount_min=Decimal("-Infinity"), amount_max=Decimal("Infinity"))
+        ref1 = verify_monotonic_refinement(base_hi, wide)
+        self.assertFalse(ref1.is_refinement)
+        self.assertIsNotNone(ref1.counterexample)
+        assert ref1.counterexample is not None
+        self.assertTrue(wide.admits_point(ref1.counterexample))
+        self.assertFalse(base_hi.admits_point(ref1.counterexample))
+
+        base_lo = dataclasses.replace(base_hi, amount_min=Decimal("-Infinity"), amount_max=Decimal("-1E+30"))
+        ref2 = verify_monotonic_refinement(base_lo, wide)
+        self.assertFalse(ref2.is_refinement)
+        self.assertIsNotNone(ref2.counterexample)
+        assert ref2.counterexample is not None
+        self.assertTrue(wide.admits_point(ref2.counterexample))
+        self.assertFalse(base_lo.admits_point(ref2.counterexample))
+
+        # Extreme positive upper bound and negative lower bound (non-zero sign)
+        base_pos = dataclasses.replace(base_hi, amount_min=Decimal("-Infinity"), amount_max=Decimal("1E+100"))
+        ref3 = verify_monotonic_refinement(base_pos, wide)
+        self.assertFalse(ref3.is_refinement)
+        assert ref3.counterexample is not None
+        self.assertTrue(wide.admits_point(ref3.counterexample))
+        self.assertFalse(base_pos.admits_point(ref3.counterexample))
+
+        base_neg = dataclasses.replace(base_hi, amount_min=Decimal("-1E+100"), amount_max=Decimal("Infinity"))
+        ref4 = verify_monotonic_refinement(base_neg, wide)
+        self.assertFalse(ref4.is_refinement)
+        assert ref4.counterexample is not None
+        self.assertTrue(wide.admits_point(ref4.counterexample))
+        self.assertFalse(base_neg.admits_point(ref4.counterexample))
+
+        # Verify valid counterexample under python3 -O as well
+        code = (
+            "from decimal import Decimal; "
+            "from verbound_kernel.capabilities import Policy; "
+            "from verbound_kernel.causal import verify_monotonic_refinement; "
+            "b = Policy(frozenset({'transfer'}), frozenset({'t'}), frozenset({'v'}), Decimal('1E+30'), Decimal('Infinity'), frozenset({'transfer'})); "
+            "w = Policy(frozenset({'transfer'}), frozenset({'t'}), frozenset({'v'}), Decimal('-Infinity'), Decimal('Infinity'), frozenset({'transfer'})); "
+            "r = verify_monotonic_refinement(b, w); "
+            "assert (not r.is_refinement) and r.counterexample is not None; "
+            "ok = w.admits_point(r.counterexample) and (not b.admits_point(r.counterexample)); "
+            "print('OK' if ok else 'BAD')"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-O", "-c", code],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(proc.stdout.strip(), "OK")
+
+    def test_nan_amounts_and_bounds_rejected_cleanly(self):
+        # Defect (ii) regression: NaN amounts must return False instead of raising InvalidOperation
+        p = _policy()
+        self.assertFalse(p.admits_point({"action": "transfer", "resource": "treasury", "recipient": "vendor_a", "amount": Decimal("NaN")}))
+        self.assertFalse(p.admits_point({"action": "transfer", "resource": "treasury", "recipient": "vendor_a", "amount": "NaN"}))
+        self.assertFalse(p.admits_point({"action": "transfer", "resource": "treasury", "recipient": "vendor_a", "amount": float("nan")}))
+        with self.assertRaises(ValueError):
+            dataclasses.replace(p, amount_min=Decimal("NaN"))
+        with self.assertRaises(ValueError):
+            dataclasses.replace(p, amount_max=Decimal("NaN"))
+        bad_dict = p.to_dict()
+        bad_dict["amount_max"] = "NaN"
+        with self.assertRaises(ValueError):
+            Policy.from_dict(bad_dict)
+
+    def test_empty_policy_and_dropped_amount_requirement(self):
+        base = _policy()
+        empty = dataclasses.replace(base, amount_min=Decimal("100"), amount_max=Decimal("10"), allowed_actions=frozenset({"transfer"}))
+        self.assertTrue(verify_monotonic_refinement(base, empty).is_refinement)
+        dropped_amt = dataclasses.replace(base, amount_actions=frozenset())
+        ref = verify_monotonic_refinement(base, dropped_amt)
+        self.assertFalse(ref.is_refinement)
+        assert ref.counterexample is not None
+        self.assertTrue(dropped_amt.admits_point(ref.counterexample))
+        self.assertFalse(base.admits_point(ref.counterexample))
+
 
 class TestOutOfProcessBoundary(unittest.TestCase):
     def test_stdio_ipc_boundary_executes_and_rejects_forged_provenance(self):

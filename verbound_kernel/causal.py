@@ -25,7 +25,7 @@ import threading
 import time
 import weakref
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -939,6 +939,34 @@ def _pick_in_interval(lo: Decimal, hi: Decimal) -> Decimal:
     return lo
 
 
+def _strictly_below(x: Decimal) -> Decimal:
+    """Return a finite Decimal strictly below finite x without default-context rounding collapse."""
+    if x > Decimal("0"):
+        return Decimal("0")
+    adj = x.adjusted()
+    step = Decimal(f"1E{max(0, adj)}")
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, len(x.as_tuple().digits) + 8, 40)
+        cand = x - step
+        if cand < x:
+            return cand
+        return x - Decimal(f"1E{adj + 1}")
+
+
+def _strictly_above(x: Decimal) -> Decimal:
+    """Return a finite Decimal strictly above finite x without default-context rounding collapse."""
+    if x < Decimal("0"):
+        return Decimal("0")
+    adj = x.adjusted()
+    step = Decimal(f"1E{max(0, adj)}")
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, len(x.as_tuple().digits) + 8, 40)
+        cand = x + step
+        if cand > x:
+            return cand
+        return x + Decimal(f"1E{adj + 1}")
+
+
 def _action_interval(policy: Policy, action: str) -> tuple[Decimal, Decimal]:
     if action in policy.amount_actions:
         return policy.amount_min, policy.amount_max
@@ -969,8 +997,10 @@ def verify_monotonic_refinement(base_policy: Policy, refined_policy: Policy) -> 
     abstract request point that base_policy rejects.
     """
     def fail(witness: dict[str, Any], reason: str) -> RefinementReport:
-        assert refined_policy.admits_point(witness), f"internal solver error: witness not admitted by refined: {witness}"
-        assert not base_policy.admits_point(witness), f"internal solver error: witness admitted by base: {witness}"
+        if not refined_policy.admits_point(witness):
+            raise RuntimeError(f"internal solver error: witness not admitted by refined: {witness}")
+        if base_policy.admits_point(witness):
+            raise RuntimeError(f"internal solver error: witness admitted by base: {witness}")
         return RefinementReport(
             is_refinement=False,
             counterexample=witness,
@@ -1043,7 +1073,7 @@ def verify_monotonic_refinement(base_policy: Policy, refined_policy: Policy) -> 
             if r_lo != Decimal("-Infinity"):
                 w["amount"] = r_lo
             else:
-                w["amount"] = min(b_lo - Decimal("1"), r_hi)
+                w["amount"] = min(_strictly_below(b_lo), r_hi)
             return fail(w, f"refined policy lowers amount_min for {a!r} ({r_lo} < {b_lo})")
 
         # Upper bound widened (r_hi > b_hi)
@@ -1053,7 +1083,7 @@ def verify_monotonic_refinement(base_policy: Policy, refined_policy: Policy) -> 
             if r_hi != Decimal("Infinity"):
                 w["amount"] = r_hi
             else:
-                w["amount"] = max(b_hi + Decimal("1"), r_lo)
+                w["amount"] = max(_strictly_above(b_hi), r_lo)
             return fail(w, f"refined policy raises amount_max for {a!r} ({r_hi} > {b_hi})")
 
         # Provenance tightening

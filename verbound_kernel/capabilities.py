@@ -309,6 +309,12 @@ class Policy:
     action_privileged_args: tuple[tuple[str, frozenset[str]], ...] = DEFAULT_ACTION_PRIVILEGED_ARGS
     require_trusted_provenance: bool = True
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.amount_min, Decimal) or not isinstance(self.amount_max, Decimal):
+            raise TypeError("Policy amount bounds must be Decimal instances")
+        if self.amount_min.is_nan() or self.amount_max.is_nan():
+            raise ValueError("Policy amount bounds must not be NaN")
+
     def privileged_args_for(self, action: str) -> frozenset[str]:
         extra = frozenset()
         for act, fields in self.action_privileged_args:
@@ -370,6 +376,8 @@ class Policy:
             try:
                 amt = Decimal(str(raw_amt))
             except (InvalidOperation, ValueError):
+                return False
+            if amt.is_nan():
                 return False
             if amt < self.amount_min or amt > self.amount_max:
                 return False
