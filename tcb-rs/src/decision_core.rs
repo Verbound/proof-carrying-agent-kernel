@@ -2312,87 +2312,172 @@ pub open spec fn ledger_entry_ok_spec(e: LedgerEntryInput) -> bool {
         && e.signature_valid
 }
 
+#[verifier::opaque]
+pub open spec fn spec_opt_push(
+    s: Seq<LedgerReason>,
+    cond: bool,
+    r: LedgerReason,
+) -> Seq<LedgerReason> {
+    if cond { s.push(r) } else { s }
+}
+
+pub open spec fn spec_decide_ledger_entry_onto(
+    base: Seq<LedgerReason>,
+    e: LedgerEntryInput,
+    i: usize,
+    signing_key_provided: bool,
+) -> Seq<LedgerReason> {
+    if !e.is_object {
+        base.push(LedgerReason::NotObject { idx: i })
+    } else {
+        let s0 = if !e.seq_is_integer {
+            base.push(LedgerReason::SeqMissingOrNonInteger { idx: i })
+        } else if !e.seq_matches_index {
+            base.push(LedgerReason::SeqOutOfOrder { idx: i })
+        } else {
+            base
+        };
+        let s1 = spec_opt_push(s0, !e.parent_hash_valid, LedgerReason::ParentHashMismatch { idx: i });
+        let s2 = spec_opt_push(s1, e.missing_seq, LedgerReason::MissingBodyField { idx: i, field: 0 });
+        let s3 = spec_opt_push(s2, e.missing_tx_id, LedgerReason::MissingBodyField { idx: i, field: 1 });
+        let s4 = spec_opt_push(s3, e.missing_kind, LedgerReason::MissingBodyField { idx: i, field: 2 });
+        let s5 = spec_opt_push(s4, e.missing_agent_id, LedgerReason::MissingBodyField { idx: i, field: 3 });
+        let s6 = spec_opt_push(s5, e.missing_action, LedgerReason::MissingBodyField { idx: i, field: 4 });
+        let s7 = spec_opt_push(s6, e.missing_proof_digest, LedgerReason::MissingBodyField { idx: i, field: 5 });
+        let s8 = spec_opt_push(s7, e.missing_state_before, LedgerReason::MissingBodyField { idx: i, field: 6 });
+        let s9 = spec_opt_push(s8, e.missing_state_after, LedgerReason::MissingBodyField { idx: i, field: 7 });
+        let s10 = spec_opt_push(s9, e.missing_counterfactual, LedgerReason::MissingBodyField { idx: i, field: 8 });
+        let s11 = spec_opt_push(s10, e.missing_detail, LedgerReason::MissingBodyField { idx: i, field: 9 });
+        let s12 = spec_opt_push(s11, e.missing_parent_hash, LedgerReason::MissingBodyField { idx: i, field: 10 });
+        let s13 = spec_opt_push(s12, !e.content_hash_valid, LedgerReason::ContentHashMismatch { idx: i });
+        let s14 = spec_opt_push(s13, signing_key_provided && e.seq_is_integer && !e.signature_valid, LedgerReason::SignatureInvalid { idx: i });
+        spec_opt_push(s14, signing_key_provided && !e.seq_is_integer, LedgerReason::SignatureMissingSeq { idx: i })
+    }
+}
+
+pub open spec fn spec_decide_ledger_entries_prefix(
+    base: Seq<LedgerReason>,
+    entries: Seq<LedgerEntryInput>,
+    n: int,
+    signing_key_provided: bool,
+) -> Seq<LedgerReason>
+    decreases n,
+{
+    if n <= 0 {
+        base
+    } else {
+        spec_decide_ledger_entry_onto(
+            spec_decide_ledger_entries_prefix(base, entries, n - 1, signing_key_provided),
+            entries[n - 1],
+            (n - 1) as usize,
+            signing_key_provided,
+        )
+    }
+}
+
+pub open spec fn spec_decide_ledger_chain(
+    entries: Seq<LedgerEntryInput>,
+    signing_key_provided: bool,
+) -> Seq<LedgerReason> {
+    let prefix: Seq<LedgerReason> = if !signing_key_provided {
+        seq![LedgerReason::MissingSigningKey]
+    } else {
+        Seq::empty()
+    };
+    spec_decide_ledger_entries_prefix(prefix, entries, entries.len() as int, signing_key_provided)
+}
+
+fn push_if(
+    reasons: &mut Vec<LedgerReason>,
+    cond: bool,
+    r: LedgerReason,
+)
+    ensures
+        final(reasons)@ == spec_opt_push(old(reasons)@, cond, r),
+        cond ==> final(reasons)@.len() > 0,
+        final(reasons)@.len() == 0 ==> old(reasons)@.len() == 0,
+{
+    proof { reveal(spec_opt_push); }
+    if cond {
+        reasons.push(r);
+    }
+}
+
+fn decide_ledger_entry(
+    e: LedgerEntryInput,
+    i: usize,
+    signing_key_provided: bool,
+    reasons: &mut Vec<LedgerReason>,
+)
+    requires
+        old(reasons)@.len() == 0 ==> signing_key_provided,
+    ensures
+        final(reasons)@ == spec_decide_ledger_entry_onto(old(reasons)@, e, i, signing_key_provided),
+        final(reasons)@.len() == 0 ==> (old(reasons)@.len() == 0 && ledger_entry_ok_spec(e)),
+{
+    if !e.is_object {
+        reasons.push(LedgerReason::NotObject { idx: i });
+    } else {
+        if !e.seq_is_integer {
+            reasons.push(LedgerReason::SeqMissingOrNonInteger { idx: i });
+        } else if !e.seq_matches_index {
+            reasons.push(LedgerReason::SeqOutOfOrder { idx: i });
+        }
+        push_if(reasons, !e.parent_hash_valid, LedgerReason::ParentHashMismatch { idx: i });
+        push_if(reasons, e.missing_seq, LedgerReason::MissingBodyField { idx: i, field: 0 });
+        push_if(reasons, e.missing_tx_id, LedgerReason::MissingBodyField { idx: i, field: 1 });
+        push_if(reasons, e.missing_kind, LedgerReason::MissingBodyField { idx: i, field: 2 });
+        push_if(reasons, e.missing_agent_id, LedgerReason::MissingBodyField { idx: i, field: 3 });
+        push_if(reasons, e.missing_action, LedgerReason::MissingBodyField { idx: i, field: 4 });
+        push_if(reasons, e.missing_proof_digest, LedgerReason::MissingBodyField { idx: i, field: 5 });
+        push_if(reasons, e.missing_state_before, LedgerReason::MissingBodyField { idx: i, field: 6 });
+        push_if(reasons, e.missing_state_after, LedgerReason::MissingBodyField { idx: i, field: 7 });
+        push_if(reasons, e.missing_counterfactual, LedgerReason::MissingBodyField { idx: i, field: 8 });
+        push_if(reasons, e.missing_detail, LedgerReason::MissingBodyField { idx: i, field: 9 });
+        push_if(reasons, e.missing_parent_hash, LedgerReason::MissingBodyField { idx: i, field: 10 });
+        push_if(reasons, !e.content_hash_valid, LedgerReason::ContentHashMismatch { idx: i });
+        push_if(reasons, signing_key_provided && e.seq_is_integer && !e.signature_valid, LedgerReason::SignatureInvalid { idx: i });
+        push_if(reasons, signing_key_provided && !e.seq_is_integer, LedgerReason::SignatureMissingSeq { idx: i });
+    }
+}
+
 pub fn decide_ledger_chain(
     entries: &Vec<LedgerEntryInput>,
     signing_key_provided: bool,
 ) -> (reasons: Vec<LedgerReason>)
     ensures
+        reasons@ == spec_decide_ledger_chain(entries@, signing_key_provided),
         reasons@.len() == 0 ==> (
             signing_key_provided
                 && forall|i: int| 0 <= i < entries@.len() ==> ledger_entry_ok_spec((#[trigger] entries@[i]))
         ),
 {
     let mut reasons: Vec<LedgerReason> = Vec::new();
+    let ghost prefix: Seq<LedgerReason> = if !signing_key_provided {
+        seq![LedgerReason::MissingSigningKey]
+    } else {
+        Seq::empty()
+    };
     if !signing_key_provided {
         reasons.push(LedgerReason::MissingSigningKey);
     }
+    assert(reasons@ =~= prefix);
     let mut i: usize = 0;
     while i < entries.len()
         invariant
             0 <= i <= entries@.len(),
+            prefix == (if !signing_key_provided { seq![LedgerReason::MissingSigningKey] } else { Seq::<LedgerReason>::empty() }),
+            reasons@ == spec_decide_ledger_entries_prefix(prefix, entries@, i as int, signing_key_provided),
             reasons@.len() == 0 ==> signing_key_provided,
             reasons@.len() == 0 ==> forall|k: int| 0 <= k < i ==> ledger_entry_ok_spec((#[trigger] entries@[k])),
         decreases entries@.len() - i,
     {
         let e = entries[i];
-        if !e.is_object {
-            reasons.push(LedgerReason::NotObject { idx: i });
-        } else {
-            if !e.seq_is_integer {
-                reasons.push(LedgerReason::SeqMissingOrNonInteger { idx: i });
-            } else if !e.seq_matches_index {
-                reasons.push(LedgerReason::SeqOutOfOrder { idx: i });
-            }
-            if !e.parent_hash_valid {
-                reasons.push(LedgerReason::ParentHashMismatch { idx: i });
-            }
-            if e.missing_seq {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 0 });
-            }
-            if e.missing_tx_id {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 1 });
-            }
-            if e.missing_kind {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 2 });
-            }
-            if e.missing_agent_id {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 3 });
-            }
-            if e.missing_action {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 4 });
-            }
-            if e.missing_proof_digest {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 5 });
-            }
-            if e.missing_state_before {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 6 });
-            }
-            if e.missing_state_after {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 7 });
-            }
-            if e.missing_counterfactual {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 8 });
-            }
-            if e.missing_detail {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 9 });
-            }
-            if e.missing_parent_hash {
-                reasons.push(LedgerReason::MissingBodyField { idx: i, field: 10 });
-            }
-            if !e.content_hash_valid {
-                reasons.push(LedgerReason::ContentHashMismatch { idx: i });
-            }
-            if signing_key_provided && e.seq_is_integer && !e.signature_valid {
-                reasons.push(LedgerReason::SignatureInvalid { idx: i });
-            } else if signing_key_provided && !e.seq_is_integer {
-                reasons.push(LedgerReason::SignatureMissingSeq { idx: i });
-            }
-        }
+        decide_ledger_entry(e, i, signing_key_provided, &mut reasons);
         i = i + 1;
     }
     reasons
 }
-
 
 // ===========================================================================
 // 7. Ledger-chain flag preparation (v0.11.0)
@@ -2481,12 +2566,84 @@ pub fn decimal_of_index(i: usize) -> (res: Vec<u8>)
     }
 }
 
+pub open spec fn spec_prepare_ledger_flag(
+    raw: Seq<LedgerRawEntry>,
+    i: int,
+    genesis: Seq<u16>,
+    signing_key_provided: bool,
+) -> LedgerEntryInput {
+    let e = raw[i];
+    if !e.is_object {
+        LedgerEntryInput {
+            is_object: false,
+            seq_is_integer: false,
+            seq_matches_index: false,
+            parent_hash_valid: false,
+            missing_seq: false,
+            missing_tx_id: false,
+            missing_kind: false,
+            missing_agent_id: false,
+            missing_action: false,
+            missing_proof_digest: false,
+            missing_state_before: false,
+            missing_state_after: false,
+            missing_counterfactual: false,
+            missing_detail: false,
+            missing_parent_hash: false,
+            content_hash_valid: false,
+            signature_valid: false,
+        }
+    } else {
+        LedgerEntryInput {
+            is_object: true,
+            seq_is_integer: e.seq_digits.is_some(),
+            seq_matches_index: match e.seq_digits {
+                Some(s) => s@ == decimal_spec(i as nat),
+                None => false,
+            },
+            parent_hash_valid: match e.parent_hash {
+                Some(p) => p@ == parent_before(raw, i, genesis),
+                None => false,
+            },
+            missing_seq: !e.present[0],
+            missing_tx_id: !e.present[1],
+            missing_kind: !e.present[2],
+            missing_agent_id: !e.present[3],
+            missing_action: !e.present[4],
+            missing_proof_digest: !e.present[5],
+            missing_state_before: !e.present[6],
+            missing_state_after: !e.present[7],
+            missing_counterfactual: !e.present[8],
+            missing_detail: !e.present[9],
+            missing_parent_hash: !e.present[10],
+            content_hash_valid: e.stored_entry_hash_lossy@ == e.recomputed_hash@,
+            signature_valid: if signing_key_provided && e.seq_digits.is_some() {
+                match e.expected_signature {
+                    Some(exp) => e.stored_signature_lossy@ == exp@,
+                    None => false,
+                }
+            } else {
+                false
+            },
+        }
+    }
+}
+
+pub open spec fn spec_prepare_ledger_flags(
+    raw: Seq<LedgerRawEntry>,
+    genesis: Seq<u16>,
+    signing_key_provided: bool,
+) -> Seq<LedgerEntryInput> {
+    Seq::new(raw.len(), |i: int| spec_prepare_ledger_flag(raw, i, genesis, signing_key_provided))
+}
+
 pub fn prepare_ledger_flags(
     raw: &Vec<LedgerRawEntry>,
     genesis: &Vec<u16>,
     signing_key_provided: bool,
 ) -> (inputs: Vec<LedgerEntryInput>)
     ensures
+        inputs@ == spec_prepare_ledger_flags(raw@, genesis@, signing_key_provided),
         inputs@.len() == raw@.len(),
         forall|i: int| 0 <= i < raw@.len() ==> {
             let e = #[trigger] raw@[i];
@@ -2520,6 +2677,7 @@ pub fn prepare_ledger_flags(
         invariant
             0 <= i <= raw@.len(),
             inputs@.len() == i,
+            forall|k: int| 0 <= k < i ==> inputs@[k] == spec_prepare_ledger_flag(raw@, k, genesis@, signing_key_provided),
             parent@ == parent_before(raw@, i as int, genesis@),
             forall|k: int| 0 <= k < i ==> {
                 let e = #[trigger] raw@[k];
@@ -2618,6 +2776,7 @@ pub fn prepare_ledger_flags(
         });
         i = i + 1;
     }
+    assert(inputs@ =~= spec_prepare_ledger_flags(raw@, genesis@, signing_key_provided));
     inputs
 }
 
@@ -4815,6 +4974,35 @@ pub enum LedgerRequestError {
     EntriesNotArray,
 }
 
+/// UTF-16 code units of the `"entries"` request key.
+pub open spec fn entries_key_spec() -> Seq<u16> {
+    seq![
+        b'e' as u16,
+        b'n' as u16,
+        b't' as u16,
+        b'r' as u16,
+        b'i' as u16,
+        b'e' as u16,
+        b's' as u16,
+    ]
+}
+
+/// Functional specification of `extract_ledger_request_entries`: ties the
+/// result to the `"entries"` key of a JSON object request and determines
+/// `Ok`/`Err` (including the exact error variant) by cause.
+pub open spec fn spec_extract_ledger_request_entries(
+    req: JsonValue,
+) -> Result<Seq<JsonValue>, LedgerRequestError> {
+    match req {
+        JsonValue::Object(o) => match map_lookup_u16(o@, entries_key_spec()) {
+            Some(JsonValue::Array(entries)) => Ok(entries@),
+            Some(_) => Err(LedgerRequestError::EntriesNotArray),
+            None => Err(LedgerRequestError::MissingEntries),
+        },
+        _ => Err(LedgerRequestError::RequestNotObject),
+    }
+}
+
 /// Extract the `"entries"` array from a parsed `verify_ledger` request object
 /// inside checked code, preserving `json_value_btree_inv_deep` on every entry.
 pub fn extract_ledger_request_entries(
@@ -4825,8 +5013,10 @@ pub fn extract_ledger_request_entries(
     ensures
         match res {
             Ok(entries) =>
-                forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv_deep(entries@[i]),
-            Err(_) => true,
+                spec_extract_ledger_request_entries(*req) == Ok(entries@)
+                && forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv_deep(entries@[i]),
+            Err(e) =>
+                spec_extract_ledger_request_entries(*req) == Err(e),
         },
 {
     proof { lemma_json_key_obeys_cmp(); }
@@ -4841,17 +5031,41 @@ pub fn extract_ledger_request_entries(
             key_units.push(b'e' as u16);
             key_units.push(b's' as u16);
             let key = JsonKey(key_units);
-            match o.get(&key) {
-                Some(JsonValue::Array(entries)) => {
-                    proof {
+            assert(key@ =~= entries_key_spec());
+            let r = o.get(&key);
+            proof {
+                broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+                reveal(vstd::laws_cmp::obeys_cmp_ord);
+                match r {
+                    Some(v) => {
                         let mk = choose|mk: JsonKey|
                             #[trigger] o@.contains_key(mk)
                             && key.cmp_spec(&mk) is Equal
-                            && o@[mk] == JsonValue::Array(*entries);
+                            && o@[mk] == *v;
+                        assert(mk.deep_view() =~= mk@);
+                        assert(key.deep_view() =~= key@);
+                        assert(mk@ == entries_key_spec());
+                        let chosen = choose|k: JsonKey| #[trigger] o@.contains_key(k) && k@ == entries_key_spec();
+                        assert(chosen.deep_view() =~= chosen@);
+                        assert(chosen.cmp_spec(&mk) is Equal);
+                        assert(chosen == mk);
+                        assert(map_lookup_u16(o@, entries_key_spec()) == Some(*v));
                         assert(json_value_btree_inv_deep(o@[mk]));
                     }
-                    Ok(entries)
+                    None => {
+                        assert forall|k: JsonKey| #[trigger] o@.contains_key(k) implies k@ != entries_key_spec() by {
+                            if k@ == entries_key_spec() {
+                                assert(k.deep_view() =~= k@);
+                                assert(key.deep_view() =~= key@);
+                                assert(key.cmp_spec(&k) is Equal);
+                            }
+                        };
+                        assert(map_lookup_u16(o@, entries_key_spec()) is None);
+                    }
                 }
+            }
+            match r {
+                Some(JsonValue::Array(entries)) => Ok(entries),
                 Some(_) => Err(LedgerRequestError::EntriesNotArray),
                 None => Err(LedgerRequestError::MissingEntries),
             }
@@ -4877,17 +5091,123 @@ pub trait LedgerCryptoOracle {
 ///
 /// Discharges both `json_value_btree_inv` (from `json_value_btree_inv_deep`) and
 /// `extracted@.len() == crypto_inputs@.len()` inside Verus on this checked path.
+/// Shape specification for per-entry crypto inputs collected in
+/// `verify_ledger_chain_checked` (without adding trusted `ensures` to
+/// `LedgerCryptoOracle`).
+pub open spec fn crypto_inputs_shape_matches(
+    extracted: Seq<LedgerExtracted>,
+    crypto: Seq<LedgerCryptoInputs>,
+    signing_key_provided: bool,
+) -> bool {
+    &&& crypto.len() == extracted.len()
+    &&& forall|i: int| 0 <= i < extracted.len() ==> {
+        if !extracted[i].is_object {
+            crypto[i].recomputed_hash@.len() == 0 && crypto[i].expected_signature is None
+        } else {
+            crypto[i].expected_signature is Some <==> (signing_key_provided && extracted[i].seq_digits is Some)
+        }
+    }
+}
+
+/// Pure spec-level assembly of extracted fields and crypto inputs into
+/// `LedgerRawEntry` records.
+pub open spec fn spec_assemble_ledger_raw(
+    ex: Seq<LedgerExtracted>,
+    crypto: Seq<LedgerCryptoInputs>,
+) -> Seq<LedgerRawEntry> {
+    Seq::new(ex.len(), |i: int| LedgerRawEntry {
+        is_object: ex[i].is_object,
+        seq_digits: ex[i].seq_digits,
+        parent_hash: ex[i].parent_hash,
+        entry_hash_units: ex[i].entry_hash_units,
+        stored_entry_hash_lossy: ex[i].stored_entry_hash_lossy,
+        stored_signature_lossy: ex[i].stored_signature_lossy,
+        recomputed_hash: crypto[i].recomputed_hash,
+        expected_signature: crypto[i].expected_signature,
+        present: ex[i].present,
+    })
+}
+
+proof fn lemma_parent_before_depends_on_views(
+    raw1: Seq<LedgerRawEntry>,
+    raw2: Seq<LedgerRawEntry>,
+    i: int,
+    genesis: Seq<u16>,
+)
+    requires
+        raw1.len() == raw2.len(),
+        0 <= i <= raw1.len(),
+        forall|k: int| 0 <= k < raw1.len() ==> (
+            raw1[k].is_object == raw2[k].is_object
+            && opt_vec_u16_view(raw1[k].entry_hash_units) == opt_vec_u16_view(raw2[k].entry_hash_units)
+        ),
+    ensures
+        parent_before(raw1, i, genesis) == parent_before(raw2, i, genesis),
+    decreases i,
+{
+    if i > 0 {
+        if !raw1[i - 1].is_object {
+            lemma_parent_before_depends_on_views(raw1, raw2, i - 1, genesis);
+        }
+    }
+}
+
+proof fn lemma_prepare_flags_depends_on_views(
+    raw1: Seq<LedgerRawEntry>,
+    raw2: Seq<LedgerRawEntry>,
+    genesis: Seq<u16>,
+    signing_key_provided: bool,
+)
+    requires
+        raw1.len() == raw2.len(),
+        forall|k: int| 0 <= k < raw1.len() ==> (
+            raw1[k].is_object == raw2[k].is_object
+            && opt_vec_u8_view(raw1[k].seq_digits) == opt_vec_u8_view(raw2[k].seq_digits)
+            && opt_vec_u16_view(raw1[k].parent_hash) == opt_vec_u16_view(raw2[k].parent_hash)
+            && opt_vec_u16_view(raw1[k].entry_hash_units) == opt_vec_u16_view(raw2[k].entry_hash_units)
+            && raw1[k].stored_entry_hash_lossy@ == raw2[k].stored_entry_hash_lossy@
+            && raw1[k].stored_signature_lossy@ == raw2[k].stored_signature_lossy@
+            && raw1[k].recomputed_hash@ == raw2[k].recomputed_hash@
+            && opt_vec_u8_view(raw1[k].expected_signature) == opt_vec_u8_view(raw2[k].expected_signature)
+            && raw1[k].present == raw2[k].present
+        ),
+    ensures
+        spec_prepare_ledger_flags(raw1, genesis, signing_key_provided)
+            == spec_prepare_ledger_flags(raw2, genesis, signing_key_provided),
+{
+    let s1 = spec_prepare_ledger_flags(raw1, genesis, signing_key_provided);
+    let s2 = spec_prepare_ledger_flags(raw2, genesis, signing_key_provided);
+    assert forall|i: int| 0 <= i < raw1.len() implies s1[i] == s2[i] by {
+        lemma_parent_before_depends_on_views(raw1, raw2, i, genesis);
+        let e1 = raw1[i];
+        let e2 = raw2[i];
+        assert(opt_vec_u8_view(e1.seq_digits) == opt_vec_u8_view(e2.seq_digits));
+        assert(opt_vec_u16_view(e1.parent_hash) == opt_vec_u16_view(e2.parent_hash));
+        assert(opt_vec_u8_view(e1.expected_signature) == opt_vec_u8_view(e2.expected_signature));
+    };
+    assert(s1 =~= s2);
+}
+
 pub fn verify_ledger_chain_checked<O: LedgerCryptoOracle>(
     entries: &Vec<JsonValue>,
     signing_key: Option<&[u8]>,
     genesis: &Vec<u16>,
     oracle: &O,
-) -> (res: (Vec<LedgerExtracted>, Vec<LedgerReason>))
+) -> (res: (Vec<LedgerExtracted>, Vec<LedgerReason>, Ghost<Seq<LedgerCryptoInputs>>))
     requires
         forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv_deep(entries@[i]),
     ensures
         res.0@.len() == entries@.len(),
         forall|i: int| 0 <= i < res.0@.len() ==> extracted_entry_matches(&entries@[i], &res.0@[i]),
+        crypto_inputs_shape_matches(res.0@, res.2@, signing_key is Some),
+        res.1@ == spec_decide_ledger_chain(
+            spec_prepare_ledger_flags(
+                spec_assemble_ledger_raw(res.0@, res.2@),
+                genesis@,
+                signing_key is Some,
+            ),
+            signing_key is Some,
+        ),
         res.1@.len() == 0 ==> signing_key is Some,
 {
     assert(forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv(&entries@[i])) by {
@@ -4903,6 +5223,13 @@ pub fn verify_ledger_chain_checked<O: LedgerCryptoOracle>(
             i <= entries@.len(),
             extracted@.len() == entries@.len(),
             crypto_inputs@.len() == i,
+            forall|k: int| 0 <= k < i ==> {
+                if !extracted@[k].is_object {
+                    crypto_inputs@[k].recomputed_hash@.len() == 0 && crypto_inputs@[k].expected_signature is None
+                } else {
+                    crypto_inputs@[k].expected_signature is Some <==> (signing_key is Some && extracted@[k].seq_digits is Some)
+                }
+            },
         decreases entries@.len() - i,
     {
         if !extracted[i].is_object {
@@ -4936,7 +5263,24 @@ pub fn verify_ledger_chain_checked<O: LedgerCryptoOracle>(
     let has_key = signing_key.is_some();
     let inputs = prepare_ledger_flags(&raw_entries, genesis, has_key);
     let reasons = decide_ledger_chain(&inputs, has_key);
-    (extracted, reasons)
+    proof {
+        let spec_raw = spec_assemble_ledger_raw(extracted@, crypto_inputs@);
+        assert forall|k: int| 0 <= k < raw_entries@.len() implies (
+            raw_entries@[k].is_object == spec_raw[k].is_object
+            && opt_vec_u8_view(raw_entries@[k].seq_digits) == opt_vec_u8_view(spec_raw[k].seq_digits)
+            && opt_vec_u16_view(raw_entries@[k].parent_hash) == opt_vec_u16_view(spec_raw[k].parent_hash)
+            && opt_vec_u16_view(raw_entries@[k].entry_hash_units) == opt_vec_u16_view(spec_raw[k].entry_hash_units)
+            && raw_entries@[k].stored_entry_hash_lossy@ == spec_raw[k].stored_entry_hash_lossy@
+            && raw_entries@[k].stored_signature_lossy@ == spec_raw[k].stored_signature_lossy@
+            && raw_entries@[k].recomputed_hash@ == spec_raw[k].recomputed_hash@
+            && opt_vec_u8_view(raw_entries@[k].expected_signature) == opt_vec_u8_view(spec_raw[k].expected_signature)
+            && raw_entries@[k].present == spec_raw[k].present
+        ) by {
+            assert(assembled_entry_matches(&extracted@[k], &crypto_inputs@[k], &raw_entries@[k]));
+        };
+        lemma_prepare_flags_depends_on_views(raw_entries@, spec_raw, genesis@, has_key);
+    }
+    (extracted, reasons, Ghost(crypto_inputs@))
 }
 
 } // verus!

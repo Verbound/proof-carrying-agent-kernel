@@ -559,7 +559,7 @@ impl LedgerCryptoOracle for StdLedgerCryptoOracle {
 /// `decision_core::extract_ledger_request_entries` without cloning.
 pub fn verify_ledger_chain_vec(entries: &Vec<JsonValue>, signing_key: Option<&[u8]>) -> Verdict {
     let genesis = u16_from_str(GENESIS_HASH);
-    let (extracted, reasons) =
+    let (extracted, reasons, _) =
         verify_ledger_chain_checked(entries, signing_key, &genesis, &StdLedgerCryptoOracle);
     let mut vd = Verdict::default();
     for r in reasons {
