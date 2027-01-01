@@ -3396,6 +3396,9 @@ pub fn assemble_ledger_raw(
 
 /// Maximum container nesting depth for JSON arrays and objects.
 /// Matches the v0.14.0 `json.rs` parser (`MAX_DEPTH = 256`).
+/// Because `parse_json_checked` and `spec_parse_json` share this constant,
+/// the numeric value `256` is pinned by differential testing against v0.14.0
+/// (testing, not proof), not by the Verus specification.
 pub const MAX_JSON_DEPTH: usize = 256;
 
 /// Recursive BTreeMap well-formedness invariant on a `JsonValue` tree.
