@@ -16,9 +16,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use verbound_tcb::crypto::hex_decode;
+use verbound_tcb::decision_core::{extract_ledger_request_entries, LedgerRequestError};
 use verbound_tcb::json::{json_quote, parse, JsonValue};
 use verbound_tcb::verifier::{
-    verify_action_proof, verify_capability_chain, verify_ed25519_certificate, verify_ledger_chain,
+    verify_action_proof, verify_capability_chain, verify_ed25519_certificate, verify_ledger_chain_vec,
     verify_policy_lineage, verify_stock_ledger, CapabilityContext, CertificateContext,
     ProofContext, Verdict,
 };
@@ -86,9 +87,13 @@ fn handle(req: &JsonValue) -> Result<Verdict, String> {
     let op = opt_str(req, "op").ok_or("missing field \"op\"")?;
     match op.as_str() {
         "verify_ledger" => {
-            let entries = arr(req, "entries")?;
+            let entries = extract_ledger_request_entries(req).map_err(|e| match e {
+                LedgerRequestError::RequestNotObject => "request must be a JSON object".to_string(),
+                LedgerRequestError::MissingEntries => "missing field \"entries\"".to_string(),
+                LedgerRequestError::EntriesNotArray => "field \"entries\" must be an array".to_string(),
+            })?;
             let key = key_from(req, "signing_key")?;
-            Ok(verify_ledger_chain(&entries, key.as_deref()))
+            Ok(verify_ledger_chain_vec(entries, key.as_deref()))
         }
         "verify_policy_lineage" => {
             let anchors = arr(req, "anchors")?;

@@ -3230,6 +3230,1715 @@ pub fn assemble_ledger_raw(
     out
 }
 
+// ===========================================================================
+// v0.15.0: Checked JSON parser (against trusted spec_parse_json),
+// checked ledger request extraction, and checked ledger chain orchestration.
+// ===========================================================================
+
+/// Maximum container nesting depth for JSON arrays and objects.
+/// Matches the v0.14.0 `json.rs` parser (`MAX_DEPTH = 256`).
+pub const MAX_JSON_DEPTH: usize = 256;
+
+/// Recursive BTreeMap well-formedness invariant on a `JsonValue` tree.
+pub open spec fn json_value_btree_inv_deep(v: JsonValue) -> bool
+    decreases v,
+{
+    match v {
+        JsonValue::Object(o) =>
+            btree_map_inv(&o)
+            && forall|k: JsonKey| #[trigger] o@.contains_key(k) ==> json_value_btree_inv_deep(o@[k]),
+        JsonValue::Array(a) =>
+            forall|i: int| 0 <= i < a@.len() ==> json_value_btree_inv_deep(a@[i]),
+        _ => true,
+    }
+}
+
+/// Pure mathematical view of a `JsonValue` for the trusted grammar specification
+/// `spec_parse_json`.
+pub enum SpecJsonValue {
+    Null,
+    Bool(bool),
+    Int(Seq<char>),
+    Float(f64),
+    Str(Seq<u16>),
+    Array(Seq<SpecJsonValue>),
+    Object(Map<Seq<u16>, SpecJsonValue>),
+}
+
+/// Map a runtime `JsonValue` to its `SpecJsonValue` view.
+pub open spec fn json_value_view(v: JsonValue) -> SpecJsonValue
+    decreases v,
+{
+    match v {
+        JsonValue::Null => SpecJsonValue::Null,
+        JsonValue::Bool(b) => SpecJsonValue::Bool(b),
+        JsonValue::Int(s) => SpecJsonValue::Int(s@),
+        JsonValue::Float(f) => SpecJsonValue::Float(f),
+        JsonValue::Str(s) => SpecJsonValue::Str(s@),
+        JsonValue::Array(a) => SpecJsonValue::Array(
+            Seq::new(a@.len(), |i: int|
+                if 0 <= i < a@.len() { json_value_view(a@[i]) } else { SpecJsonValue::Null }
+            )
+        ),
+        JsonValue::Object(o) => SpecJsonValue::Object(
+            Map::new(
+                o@.dom().map(|k: JsonKey| k@),
+                |s: Seq<u16>| {
+                    if exists|k: JsonKey| #[trigger] o@.contains_key(k) && k@ == s {
+                        let k = choose|k: JsonKey| #[trigger] o@.contains_key(k) && k@ == s;
+                        json_value_view(o@[k])
+                    } else {
+                        SpecJsonValue::Null
+                    }
+                },
+            )
+        ),
+    }
+}
+
+/// Helper: view of a `Seq<JsonValue>` as `Seq<SpecJsonValue>`.
+pub open spec fn seq_json_view(s: Seq<JsonValue>) -> Seq<SpecJsonValue> {
+    Seq::new(s.len(), |i: int| json_value_view(s[i]))
+}
+
+/// Helper: view of a `Map<JsonKey, JsonValue>` as `Map<JsonKey, SpecJsonValue>`.
+pub open spec fn map_json_view(m: Map<JsonKey, JsonValue>) -> Map<Seq<u16>, SpecJsonValue> {
+    Map::new(
+        m.dom().map(|k: JsonKey| k@),
+        |s: Seq<u16>| {
+            if exists|k: JsonKey| #[trigger] m.contains_key(k) && k@ == s {
+                let k = choose|k: JsonKey| #[trigger] m.contains_key(k) && k@ == s;
+                json_value_view(m[k])
+            } else {
+                SpecJsonValue::Null
+            }
+        },
+    )
+}
+
+/// Trusted oracle boundary for IEEE-754 float parsing and non-standard Python
+/// float literals (`NaN`, `Infinity`, `-Infinity`, `-NaN`).
+///
+/// Trust trade-off (explicitly approved for v0.15.0): Verus's `vstd` does not
+/// provide specifications for `f64::NAN`, `f64::INFINITY`, or `str::parse::<f64>()`.
+/// Implementations live outside `verus!` (in `json.rs`) and are trusted.
+pub trait FloatParseOracle {
+    spec fn spec_nan(&self) -> f64;
+    spec fn spec_infinity(&self) -> f64;
+    spec fn spec_neg_infinity(&self) -> f64;
+    spec fn spec_parse_float(&self, bytes: Seq<u8>) -> Option<f64>;
+
+    fn nan(&self) -> (r: f64)
+        ensures r == self.spec_nan();
+
+    fn infinity(&self) -> (r: f64)
+        ensures r == self.spec_infinity();
+
+    fn neg_infinity(&self) -> (r: f64)
+        ensures r == self.spec_neg_infinity();
+
+    fn parse_float(&self, bytes: &[u8]) -> (r: Option<f64>)
+        ensures r == self.spec_parse_float(bytes@);
+}
+
+/// Structured error categories matching v0.14.0 `json.rs` error messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseErrorKind {
+    TrailingCharacters,
+    UnexpectedEof,
+    InvalidLiteral,
+    UnexpectedCharacter,
+    MaxDepthExceeded,
+    ExpectedCommaOrBracket,
+    ExpectedObjectKey,
+    ExpectedColon,
+    ExpectedCommaOrBrace,
+    TruncatedUnicodeEscape,
+    InvalidUnicodeEscape,
+    UnterminatedString,
+    UnterminatedEscape,
+    InvalidEscape,
+    ControlCharInString,
+    InvalidUtf8,
+    TruncatedUtf8,
+    InvalidNumber,
+    ExpectedDigitAfterDecimal,
+    ExpectedDigitInExponent,
+    InvalidFloat,
+}
+
+/// Parse error carrying exact byte offset and error kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseError {
+    pub kind: ParseErrorKind,
+    pub offset: usize,
+}
+
+// ---------------------------------------------------------------------------
+// Trusted in-repo grammar specification: `spec_parse_json`
+//
+// Deliberately non-RFC-8259 to mirror v0.14.0 `json.rs` acceptance exactly:
+// - Accepts Python non-standard float tokens: `NaN`, `-NaN`, `Infinity`, `-Infinity`
+//   (via `FloatParseOracle`).
+// - Duplicate object keys: accepted, last duplicate key wins (left-to-right `Map::insert`).
+// - Strings: decoded to UTF-16 code units (`Seq<u16>`); lone surrogates via `\uXXXX`
+//   are accepted as individual `u16` code units; raw UTF-8 bytes reject overlong
+//   encodings, truncated sequences, >U+10FFFF, and UTF-8-encoded surrogates (U+D800..U+DFFF);
+//   unescaped control bytes `0x00..=0x1f` are rejected.
+// - Numbers: arbitrary-precision integers (no `.`, `e`, `E`) normalized to canonical
+//   decimal digits (`-0` -> `"0"`, leading zeros rejected); numbers with `.` or `e`/`E`
+//   delegated to `FloatParseOracle::spec_parse_float`.
+// - Nesting depth: `MAX_JSON_DEPTH = 256` for arrays and objects.
+// - Round-trip note: v0.15.0 proves parsing relative to `spec_parse_json` only;
+//   serializer round-trip (`parse(serialize(v)) == v` over `JsonValue`) is not proved here.
+// ---------------------------------------------------------------------------
+
+pub open spec fn spec_is_ws(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
+}
+
+pub open spec fn spec_is_digit(c: u8) -> bool {
+    b'0' <= c && c <= b'9'
+}
+
+pub open spec fn spec_skip_ws(b: Seq<u8>, i: int) -> int
+    decreases b.len() - i,
+{
+    if 0 <= i < b.len() && spec_is_ws(b[i]) {
+        spec_skip_ws(b, i + 1)
+    } else {
+        i
+    }
+}
+
+pub open spec fn spec_starts_with(b: Seq<u8>, i: int, pat: Seq<u8>) -> bool {
+    0 <= i && i + pat.len() <= b.len()
+        && forall|k: int| 0 <= k < pat.len() ==> b[i + k] == pat[k]
+}
+
+pub open spec fn spec_hex_digit(c: u8) -> Option<u16> {
+    if b'0' <= c && c <= b'9' { Some((c - b'0') as u16) }
+    else if b'a' <= c && c <= b'f' { Some((c - b'a' + 10) as u16) }
+    else if b'A' <= c && c <= b'F' { Some((c - b'A' + 10) as u16) }
+    else { None }
+}
+
+pub open spec fn spec_hex4(b: Seq<u8>, i: int) -> Option<u16> {
+    if 0 <= i && i + 4 <= b.len() {
+        match (
+            spec_hex_digit(b[i]),
+            spec_hex_digit(b[i + 1]),
+            spec_hex_digit(b[i + 2]),
+            spec_hex_digit(b[i + 3]),
+        ) {
+            (Some(d0), Some(d1), Some(d2), Some(d3)) =>
+                Some(((d0 * 4096) + (d1 * 256) + (d2 * 16) + d3) as u16),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+pub open spec fn spec_decode_utf8_to_u16(b: Seq<u8>, i: int) -> Option<(Seq<u16>, int)> {
+    if !(0 <= i < b.len()) {
+        None
+    } else {
+        let c0 = b[i];
+        if c0 <= 0x7f {
+            Some((seq![c0 as u16], i + 1))
+        } else if 0xc2 <= c0 && c0 <= 0xdf {
+            if i + 2 <= b.len() && (b[i + 1] & 0xc0) == 0x80 {
+                let cp: u32 = (((c0 & 0x1f) as u32) << 6) | ((b[i + 1] & 0x3f) as u32);
+                Some((seq![cp as u16], i + 2))
+            } else {
+                None
+            }
+        } else if 0xe0 <= c0 && c0 <= 0xef {
+            if i + 3 <= b.len() && (b[i + 1] & 0xc0) == 0x80 && (b[i + 2] & 0xc0) == 0x80 {
+                let c1 = b[i + 1];
+                let c2 = b[i + 2];
+                if !(c0 == 0xe0 && c1 < 0xa0) && !(c0 == 0xed && c1 >= 0xa0) {
+                    let cp: u32 = (((c0 & 0x0f) as u32) << 12)
+                        | (((c1 & 0x3f) as u32) << 6)
+                        | ((c2 & 0x3f) as u32);
+                    Some((seq![cp as u16], i + 3))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else if 0xf0 <= c0 && c0 <= 0xf4 {
+            if i + 4 <= b.len()
+                && (b[i + 1] & 0xc0) == 0x80
+                && (b[i + 2] & 0xc0) == 0x80
+                && (b[i + 3] & 0xc0) == 0x80
+            {
+                let c1 = b[i + 1];
+                let c2 = b[i + 2];
+                let c3 = b[i + 3];
+                if !(c0 == 0xf0 && c1 < 0x90) && !(c0 == 0xf4 && c1 >= 0x90) {
+                    let cp: u32 = (((c0 & 0x07) as u32) << 18)
+                        | (((c1 & 0x3f) as u32) << 12)
+                        | (((c2 & 0x3f) as u32) << 6)
+                        | ((c3 & 0x3f) as u32);
+                    let u: u32 = (cp - 0x10000) as u32;
+                    let hi: u16 = (0xd800u32 + (u >> 10)) as u16;
+                    let lo: u16 = (0xdc00u32 + (u & 0x3ff)) as u16;
+                    Some((seq![hi, lo], i + 4))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+}
+
+pub open spec fn spec_parse_string_body(b: Seq<u8>, i: int) -> Option<(Seq<u16>, int)>
+    decreases b.len() - i,
+{
+    if !(0 <= i < b.len()) {
+        None
+    } else {
+        let c = b[i];
+        if c == b'"' {
+            Some((Seq::empty(), i + 1))
+        } else if c == b'\\' {
+            if i + 1 >= b.len() {
+                None
+            } else {
+                let e = b[i + 1];
+                if e == b'"' || e == b'\\' || e == b'/' || e == b'b' || e == b'f' || e == b'n' || e == b'r' || e == b't' {
+                    let u: u16 = if e == b'"' { 0x22 }
+                        else if e == b'\\' { 0x5c }
+                        else if e == b'/' { 0x2f }
+                        else if e == b'b' { 0x08 }
+                        else if e == b'f' { 0x0c }
+                        else if e == b'n' { 0x0a }
+                        else if e == b'r' { 0x0d }
+                        else { 0x09 };
+                    match spec_parse_string_body(b, i + 2) {
+                        Some((rest, end)) => Some((seq![u] + rest, end)),
+                        None => None,
+                    }
+                } else if e == b'u' {
+                    match spec_hex4(b, i + 2) {
+                        Some(u) => match spec_parse_string_body(b, i + 6) {
+                            Some((rest, end)) => Some((seq![u] + rest, end)),
+                            None => None,
+                        },
+                        None => None,
+                    }
+                } else {
+                    None
+                }
+            }
+        } else if c <= 0x1f {
+            None
+        } else {
+            match spec_decode_utf8_to_u16(b, i) {
+                Some((units, next_i)) =>
+                    if next_i > i && next_i <= b.len() {
+                        match spec_parse_string_body(b, next_i) {
+                            Some((rest, end)) => Some((units + rest, end)),
+                            None => None,
+                        }
+                    } else {
+                        None
+                    },
+                None => None,
+            }
+        }
+    }
+}
+
+pub open spec fn spec_scan_digits(b: Seq<u8>, i: int) -> int
+    decreases b.len() - i,
+{
+    if 0 <= i < b.len() && spec_is_digit(b[i]) {
+        spec_scan_digits(b, i + 1)
+    } else {
+        i
+    }
+}
+
+pub open spec fn spec_skip_zeros(b: Seq<u8>, i: int, end: int) -> int
+    decreases end - i,
+{
+    if 0 <= i < end && end <= b.len() && b[i] == b'0' {
+        spec_skip_zeros(b, i + 1, end)
+    } else {
+        i
+    }
+}
+
+pub open spec fn spec_ascii_chars(b: Seq<u8>, start: int, end: int) -> Seq<char> {
+    if 0 <= start <= end <= b.len() {
+        Seq::new((end - start) as nat, |k: int| b[start + k] as char)
+    } else {
+        Seq::empty()
+    }
+}
+
+pub open spec fn spec_normalize_int(b: Seq<u8>, start: int, end: int) -> Seq<char> {
+    if !(0 <= start < end && end <= b.len()) {
+        seq!['0']
+    } else {
+        let neg = b[start] == b'-';
+        let d_start = if neg { start + 1 } else { start };
+        let nz = spec_skip_zeros(b, d_start, end);
+        if nz >= end {
+            seq!['0']
+        } else if neg {
+            seq!['-'] + spec_ascii_chars(b, nz, end)
+        } else {
+            spec_ascii_chars(b, nz, end)
+        }
+    }
+}
+
+pub open spec fn spec_parse_number<F: FloatParseOracle>(
+    oracle: &F,
+    b: Seq<u8>,
+    start: int,
+) -> Option<(SpecJsonValue, int)> {
+    if !(0 <= start < b.len()) {
+        None
+    } else {
+        let i1 = if b[start] == b'-' { start + 1 } else { start };
+        if spec_starts_with(b, i1, seq![b'I', b'n', b'f', b'i', b'n', b'i', b't', b'y']) {
+            Some((SpecJsonValue::Float(oracle.spec_neg_infinity()), i1 + 8))
+        } else if spec_starts_with(b, i1, seq![b'N', b'a', b'N']) {
+            Some((SpecJsonValue::Float(oracle.spec_nan()), i1 + 3))
+        } else if !(i1 < b.len()) {
+            None
+        } else {
+            let c = b[i1];
+            let opt_i2: Option<int> = if c == b'0' {
+                Some(i1 + 1)
+            } else if b'1' <= c && c <= b'9' {
+                Some(spec_scan_digits(b, i1))
+            } else {
+                None
+            };
+            match opt_i2 {
+                None => None,
+                Some(i2) => {
+                    let has_frac = i2 < b.len() && b[i2] == b'.';
+                    let opt_i3: Option<int> = if has_frac {
+                        if i2 + 1 < b.len() && spec_is_digit(b[i2 + 1]) {
+                            Some(spec_scan_digits(b, i2 + 1))
+                        } else {
+                            None
+                        }
+                    } else {
+                        Some(i2)
+                    };
+                    match opt_i3 {
+                        None => None,
+                        Some(i3) => {
+                            let has_exp = i3 < b.len() && (b[i3] == b'e' || b[i3] == b'E');
+                            let opt_i4: Option<int> = if has_exp {
+                                let e1 = if i3 + 1 < b.len() && (b[i3 + 1] == b'+' || b[i3 + 1] == b'-') {
+                                    i3 + 2
+                                } else {
+                                    i3 + 1
+                                };
+                                if e1 < b.len() && spec_is_digit(b[e1]) {
+                                    Some(spec_scan_digits(b, e1))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                Some(i3)
+                            };
+                            match opt_i4 {
+                                None => None,
+                                Some(i4) => {
+                                    if has_frac || has_exp {
+                                        match oracle.spec_parse_float(b.subrange(start, i4)) {
+                                            Some(f) => Some((SpecJsonValue::Float(f), i4)),
+                                            None => None,
+                                        }
+                                    } else {
+                                        Some((SpecJsonValue::Int(spec_normalize_int(b, start, i4)), i4))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub open spec fn spec_parse_value<F: FloatParseOracle>(
+    oracle: &F,
+    b: Seq<u8>,
+    i: int,
+    depth: nat,
+) -> Option<(SpecJsonValue, int)>
+    decreases (MAX_JSON_DEPTH as nat - depth) as int, 0nat, b.len() - i,
+{
+    if !(0 <= i < b.len()) || depth > MAX_JSON_DEPTH as nat {
+        None
+    } else {
+        let c = b[i];
+        if c == b'n' {
+            if spec_starts_with(b, i, seq![b'n', b'u', b'l', b'l']) {
+                Some((SpecJsonValue::Null, i + 4))
+            } else {
+                None
+            }
+        } else if c == b't' {
+            if spec_starts_with(b, i, seq![b't', b'r', b'u', b'e']) {
+                Some((SpecJsonValue::Bool(true), i + 4))
+            } else {
+                None
+            }
+        } else if c == b'f' {
+            if spec_starts_with(b, i, seq![b'f', b'a', b'l', b's', b'e']) {
+                Some((SpecJsonValue::Bool(false), i + 5))
+            } else {
+                None
+            }
+        } else if c == b'N' {
+            if spec_starts_with(b, i, seq![b'N', b'a', b'N']) {
+                Some((SpecJsonValue::Float(oracle.spec_nan()), i + 3))
+            } else {
+                None
+            }
+        } else if c == b'I' {
+            if spec_starts_with(b, i, seq![b'I', b'n', b'f', b'i', b'n', b'i', b't', b'y']) {
+                Some((SpecJsonValue::Float(oracle.spec_infinity()), i + 8))
+            } else {
+                None
+            }
+        } else if c == b'"' {
+            match spec_parse_string_body(b, i + 1) {
+                Some((s, end)) => Some((SpecJsonValue::Str(s), end)),
+                None => None,
+            }
+        } else if c == b'[' {
+            if depth >= MAX_JSON_DEPTH as nat {
+                None
+            } else {
+                let i1 = spec_skip_ws(b, i + 1);
+                if i1 < b.len() && b[i1] == b']' {
+                    Some((SpecJsonValue::Array(Seq::empty()), i1 + 1))
+                } else {
+                    match spec_parse_array_elems(oracle, b, i1, depth + 1, Seq::empty()) {
+                        Some((elems, end)) => Some((SpecJsonValue::Array(elems), end)),
+                        None => None,
+                    }
+                }
+            }
+        } else if c == b'{' {
+            if depth >= MAX_JSON_DEPTH as nat {
+                None
+            } else {
+                let i1 = spec_skip_ws(b, i + 1);
+                if i1 < b.len() && b[i1] == b'}' {
+                    Some((SpecJsonValue::Object(Map::empty()), i1 + 1))
+                } else {
+                    match spec_parse_object_fields(oracle, b, i1, depth + 1, Map::empty()) {
+                        Some((fields, end)) => Some((SpecJsonValue::Object(fields), end)),
+                        None => None,
+                    }
+                }
+            }
+        } else if c == b'-' || spec_is_digit(c) {
+            spec_parse_number(oracle, b, i)
+        } else {
+            None
+        }
+    }
+}
+
+pub open spec fn spec_parse_array_elems<F: FloatParseOracle>(
+    oracle: &F,
+    b: Seq<u8>,
+    i: int,
+    depth: nat,
+    acc: Seq<SpecJsonValue>,
+) -> Option<(Seq<SpecJsonValue>, int)>
+    decreases (MAX_JSON_DEPTH as nat - depth) as int, 1nat, b.len() - i,
+{
+    if !(0 <= i <= b.len()) || depth > MAX_JSON_DEPTH as nat {
+        None
+    } else {
+        let i1 = spec_skip_ws(b, i);
+        match spec_parse_value(oracle, b, i1, depth) {
+            None => None,
+            Some((v, i2)) => {
+                if !(i1 < i2 && i2 <= b.len()) {
+                    None
+                } else {
+                    let i3 = spec_skip_ws(b, i2);
+                    let next_acc = acc.push(v);
+                    if i3 < b.len() && b[i3] == b',' {
+                        if i3 + 1 > i {
+                            spec_parse_array_elems(oracle, b, i3 + 1, depth, next_acc)
+                        } else {
+                            None
+                        }
+                    } else if i3 < b.len() && b[i3] == b']' {
+                        Some((next_acc, i3 + 1))
+                    } else {
+                        None
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub open spec fn spec_parse_object_fields<F: FloatParseOracle>(
+    oracle: &F,
+    b: Seq<u8>,
+    i: int,
+    depth: nat,
+    acc: Map<Seq<u16>, SpecJsonValue>,
+) -> Option<(Map<Seq<u16>, SpecJsonValue>, int)>
+    decreases (MAX_JSON_DEPTH as nat - depth) as int, 1nat, b.len() - i,
+{
+    if !(0 <= i <= b.len()) || depth > MAX_JSON_DEPTH as nat {
+        None
+    } else {
+        let i1 = spec_skip_ws(b, i);
+        if !(i1 < b.len() && b[i1] == b'"') {
+            None
+        } else {
+            match spec_parse_string_body(b, i1 + 1) {
+                None => None,
+                Some((k_units, i2)) => {
+                    if !(i1 < i2 && i2 <= b.len()) {
+                        None
+                    } else {
+                        let i3 = spec_skip_ws(b, i2);
+                        if !(i3 < b.len() && b[i3] == b':') {
+                            None
+                        } else {
+                            let i4 = spec_skip_ws(b, i3 + 1);
+                            match spec_parse_value(oracle, b, i4, depth) {
+                                None => None,
+                                Some((v, i5)) => {
+                                    if !(i4 < i5 && i5 <= b.len()) {
+                                        None
+                                    } else {
+                                        let i6 = spec_skip_ws(b, i5);
+                                        let next_acc = acc.insert(k_units, v);
+                                        if i6 < b.len() && b[i6] == b',' {
+                                            if i6 + 1 > i {
+                                                spec_parse_object_fields(oracle, b, i6 + 1, depth, next_acc)
+                                            } else {
+                                                None
+                                            }
+                                        } else if i6 < b.len() && b[i6] == b'}' {
+                                            Some((next_acc, i6 + 1))
+                                        } else {
+                                            None
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Top-level trusted grammar specification for `parse_json_checked`.
+pub open spec fn spec_parse_json<F: FloatParseOracle>(
+    oracle: &F,
+    b: Seq<u8>,
+) -> Option<SpecJsonValue> {
+    let i0 = spec_skip_ws(b, 0);
+    match spec_parse_value(oracle, b, i0, 0) {
+        Some((v, i1)) => {
+            if spec_skip_ws(b, i1) == b.len() {
+                Some(v)
+            } else {
+                None
+            }
+        }
+        None => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Checked parser exec implementation
+// ---------------------------------------------------------------------------
+
+proof fn lemma_skip_ws_bounds(b: Seq<u8>, i: int)
+    requires 0 <= i <= b.len(),
+    ensures i <= spec_skip_ws(b, i) <= b.len(),
+    decreases b.len() - i,
+{
+    if i < b.len() && spec_is_ws(b[i]) {
+        lemma_skip_ws_bounds(b, i + 1);
+    }
+}
+
+proof fn lemma_scan_digits_bounds(b: Seq<u8>, i: int)
+    requires 0 <= i <= b.len(),
+    ensures i <= spec_scan_digits(b, i) <= b.len(),
+    decreases b.len() - i,
+{
+    if i < b.len() && spec_is_digit(b[i]) {
+        lemma_scan_digits_bounds(b, i + 1);
+    }
+}
+
+fn skip_ws(b: &[u8], i0: usize) -> (res: usize)
+    requires i0 <= b@.len(),
+    ensures
+        i0 <= res <= b@.len(),
+        res as int == spec_skip_ws(b@, i0 as int),
+{
+    let mut i = i0;
+    while i < b.len() && (b[i] == b' ' || b[i] == b'\t' || b[i] == b'\n' || b[i] == b'\r')
+        invariant
+            i0 <= i <= b@.len(),
+            spec_skip_ws(b@, i0 as int) == spec_skip_ws(b@, i as int),
+        decreases b@.len() - i,
+    {
+        i = i + 1;
+    }
+    i
+}
+
+fn starts_with_bytes(b: &[u8], i: usize, pat: &[u8]) -> (res: bool)
+    requires i <= b@.len(),
+    ensures res == spec_starts_with(b@, i as int, pat@),
+{
+    let n = b.len();
+    if n - i < pat.len() {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < pat.len()
+        invariant
+            0 <= k <= pat@.len(),
+            n == b@.len(),
+            i <= n,
+            i + pat@.len() <= n,
+            forall|j: int| 0 <= j < k ==> b@[i as int + j] == pat@[j],
+        decreases pat@.len() - k,
+    {
+        if b[i + k] != pat[k] {
+            return false;
+        }
+        k = k + 1;
+    }
+    true
+}
+
+fn hex_digit(c: u8) -> (res: Option<u16>)
+    ensures res == spec_hex_digit(c),
+{
+    if b'0' <= c && c <= b'9' { Some((c - b'0') as u16) }
+    else if b'a' <= c && c <= b'f' { Some((c - b'a' + 10) as u16) }
+    else if b'A' <= c && c <= b'F' { Some((c - b'A' + 10) as u16) }
+    else { None }
+}
+
+fn parse_hex4(b: &[u8], i: usize) -> (res: Result<(u16, usize), ParseError>)
+    requires i <= b@.len(),
+    ensures
+        match res {
+            Ok((v, next_i)) =>
+                spec_hex4(b@, i as int) == Some(v) && next_i == i + 4 && next_i <= b@.len(),
+            Err(_) => spec_hex4(b@, i as int) is None,
+        },
+{
+    if b.len() - i < 4 {
+        return Err(ParseError { kind: ParseErrorKind::TruncatedUnicodeEscape, offset: i });
+    }
+    let d0 = match hex_digit(b[i]) {
+        Some(d) => d,
+        None => return Err(ParseError { kind: ParseErrorKind::InvalidUnicodeEscape, offset: i }),
+    };
+    let d1 = match hex_digit(b[i + 1]) {
+        Some(d) => d,
+        None => return Err(ParseError { kind: ParseErrorKind::InvalidUnicodeEscape, offset: i + 1 }),
+    };
+    let d2 = match hex_digit(b[i + 2]) {
+        Some(d) => d,
+        None => return Err(ParseError { kind: ParseErrorKind::InvalidUnicodeEscape, offset: i + 2 }),
+    };
+    let d3 = match hex_digit(b[i + 3]) {
+        Some(d) => d,
+        None => return Err(ParseError { kind: ParseErrorKind::InvalidUnicodeEscape, offset: i + 3 }),
+    };
+    Ok((d0 * 4096 + d1 * 256 + d2 * 16 + d3, i + 4))
+}
+
+fn decode_utf8_step(b: &[u8], i: usize) -> (res: Result<(u16, Option<u16>, usize), ParseError>)
+    requires
+        i < b@.len(),
+    ensures
+        match res {
+            Ok((u0, None, next_i)) =>
+                spec_decode_utf8_to_u16(b@, i as int) == Some((seq![u0], next_i as int))
+                && i < next_i && next_i <= b@.len(),
+            Ok((u0, Some(u1), next_i)) =>
+                spec_decode_utf8_to_u16(b@, i as int) == Some((seq![u0, u1], next_i as int))
+                && i < next_i && next_i <= b@.len(),
+            Err(_) => spec_decode_utf8_to_u16(b@, i as int) is None,
+        },
+{
+    let n = b.len();
+    let c = b[i];
+    if c <= 0x7f {
+        Ok((c as u16, None, i + 1))
+    } else if 0xc2 <= c && c <= 0xdf {
+        if n - i < 2 {
+            return Err(ParseError { kind: ParseErrorKind::TruncatedUtf8, offset: i });
+        }
+        let c1 = b[i + 1];
+        if (c1 & 0xc0) != 0x80 {
+            return Err(ParseError { kind: ParseErrorKind::InvalidUtf8, offset: i });
+        }
+        let cp: u32 = (((c & 0x1f) as u32) << 6) | ((c1 & 0x3f) as u32);
+        Ok((cp as u16, None, i + 2))
+    } else if 0xe0 <= c && c <= 0xef {
+        if n - i < 3 {
+            return Err(ParseError { kind: ParseErrorKind::TruncatedUtf8, offset: i });
+        }
+        let c1 = b[i + 1];
+        let c2 = b[i + 2];
+        if (c1 & 0xc0) != 0x80 || (c2 & 0xc0) != 0x80
+            || (c == 0xe0 && c1 < 0xa0)
+            || (c == 0xed && c1 >= 0xa0)
+        {
+            return Err(ParseError { kind: ParseErrorKind::InvalidUtf8, offset: i });
+        }
+        let cp: u32 = (((c & 0x0f) as u32) << 12)
+            | (((c1 & 0x3f) as u32) << 6)
+            | ((c2 & 0x3f) as u32);
+        Ok((cp as u16, None, i + 3))
+    } else if 0xf0 <= c && c <= 0xf4 {
+        if n - i < 4 {
+            return Err(ParseError { kind: ParseErrorKind::TruncatedUtf8, offset: i });
+        }
+        let c1 = b[i + 1];
+        let c2 = b[i + 2];
+        let c3 = b[i + 3];
+        if (c1 & 0xc0) != 0x80 || (c2 & 0xc0) != 0x80 || (c3 & 0xc0) != 0x80
+            || (c == 0xf0 && c1 < 0x90)
+            || (c == 0xf4 && c1 >= 0x90)
+        {
+            return Err(ParseError { kind: ParseErrorKind::InvalidUtf8, offset: i });
+        }
+        let cp: u32 = (((c & 0x07) as u32) << 18)
+            | (((c1 & 0x3f) as u32) << 12)
+            | (((c2 & 0x3f) as u32) << 6)
+            | ((c3 & 0x3f) as u32);
+        assert(0x10000u32 <= cp && cp <= 0x10ffffu32) by (bit_vector)
+            requires
+                0xf0u8 <= c && c <= 0xf4u8,
+                (c1 & 0xc0u8) == 0x80u8,
+                (c2 & 0xc0u8) == 0x80u8,
+                (c3 & 0xc0u8) == 0x80u8,
+                !(c == 0xf0u8 && c1 < 0x90u8),
+                !(c == 0xf4u8 && c1 >= 0x90u8),
+                cp == ((((c & 0x07u8) as u32) << 18)
+                    | (((c1 & 0x3fu8) as u32) << 12)
+                    | (((c2 & 0x3fu8) as u32) << 6)
+                    | ((c3 & 0x3fu8) as u32));
+        let u: u32 = cp - 0x10000;
+        assert((u >> 10) <= 0x3ff && (u & 0x3ff) <= 0x3ff) by (bit_vector)
+            requires u <= 0xfffffu32;
+        let hi: u16 = (0xd800u32 + (u >> 10)) as u16;
+        let lo: u16 = (0xdc00u32 + (u & 0x3ff)) as u16;
+        Ok((hi, Some(lo), i + 4))
+    } else {
+        Err(ParseError { kind: ParseErrorKind::InvalidUtf8, offset: i })
+    }
+}
+
+pub open spec fn spec_parse_escape(b: Seq<u8>, i: int) -> Option<(u16, int)> {
+    if !(0 <= i < b.len()) || b[i] != b'\\' || i + 1 >= b.len() {
+        None
+    } else {
+        let e = b[i + 1];
+        if e == b'"' || e == b'\\' || e == b'/' || e == b'b' || e == b'f' || e == b'n' || e == b'r' || e == b't' {
+            let u: u16 = if e == b'"' { 0x22 }
+                else if e == b'\\' { 0x5c }
+                else if e == b'/' { 0x2f }
+                else if e == b'b' { 0x08 }
+                else if e == b'f' { 0x0c }
+                else if e == b'n' { 0x0a }
+                else if e == b'r' { 0x0d }
+                else { 0x09 };
+            Some((u, i + 2))
+        } else if e == b'u' {
+            match spec_hex4(b, i + 2) {
+                Some(u) => Some((u, i + 6)),
+                None => None,
+            }
+        } else {
+            None
+        }
+    }
+}
+
+fn parse_escape_step(b: &[u8], i: usize) -> (res: Result<(u16, usize), ParseError>)
+    requires
+        i < b@.len(),
+        b@[i as int] == b'\\',
+    ensures
+        match res {
+            Ok((u, next_i)) =>
+                spec_parse_escape(b@, i as int) == Some((u, next_i as int))
+                && i < next_i && next_i <= b@.len(),
+            Err(_) => spec_parse_escape(b@, i as int) is None,
+        },
+{
+    let n = b.len();
+    if i + 1 >= n {
+        return Err(ParseError { kind: ParseErrorKind::UnterminatedEscape, offset: i + 1 });
+    }
+    let e = b[i + 1];
+    if e == b'"' { Ok((0x22, i + 2)) }
+    else if e == b'\\' { Ok((0x5c, i + 2)) }
+    else if e == b'/' { Ok((0x2f, i + 2)) }
+    else if e == b'b' { Ok((0x08, i + 2)) }
+    else if e == b'f' { Ok((0x0c, i + 2)) }
+    else if e == b'n' { Ok((0x0a, i + 2)) }
+    else if e == b'r' { Ok((0x0d, i + 2)) }
+    else if e == b't' { Ok((0x09, i + 2)) }
+    else if e == b'u' { parse_hex4(b, i + 2) }
+    else { Err(ParseError { kind: ParseErrorKind::InvalidEscape, offset: i + 2 }) }
+}
+
+proof fn lemma_string_body_escape(b: Seq<u8>, i: int)
+    requires
+        0 <= i < b.len(),
+        b[i] == b'\\',
+    ensures
+        spec_parse_string_body(b, i) == match spec_parse_escape(b, i) {
+            Some((u, next_i)) => match spec_parse_string_body(b, next_i) {
+                Some((rest, end)) => Some((seq![u] + rest, end)),
+                None => None,
+            },
+            None => None,
+        },
+{
+}
+
+fn parse_string(b: &[u8], i0: usize) -> (res: Result<(Vec<u16>, usize), ParseError>)
+    requires
+        i0 < b@.len(),
+        b@[i0 as int] == b'"',
+    ensures
+        match res {
+            Ok((v, end)) =>
+                spec_parse_string_body(b@, i0 as int + 1) == Some((v@, end as int))
+                && i0 < end && end <= b@.len(),
+            Err(_) => spec_parse_string_body(b@, i0 as int + 1) is None,
+        },
+{
+    let n = b.len();
+    let start_body: usize = i0 + 1;
+    let mut i: usize = start_body;
+    let mut out: Vec<u16> = Vec::new();
+    proof {
+        if spec_parse_string_body(b@, start_body as int) is Some {
+            let p = spec_parse_string_body(b@, start_body as int)->Some_0;
+            assert(out@ + p.0 =~= p.0);
+        }
+    }
+    loop
+        invariant
+            n == b@.len(),
+            start_body == i0 + 1,
+            start_body <= i <= n,
+            spec_parse_string_body(b@, i as int) is None ==> spec_parse_string_body(b@, start_body as int) is None,
+            spec_parse_string_body(b@, i as int) is Some ==>
+                spec_parse_string_body(b@, start_body as int)
+                    == Some((out@ + spec_parse_string_body(b@, i as int)->Some_0.0, spec_parse_string_body(b@, i as int)->Some_0.1)),
+        decreases n - i,
+    {
+        if i >= n {
+            assert(spec_parse_string_body(b@, i as int) is None);
+            return Err(ParseError { kind: ParseErrorKind::UnterminatedString, offset: i });
+        }
+        let c = b[i];
+        if c == b'"' {
+            assert(spec_parse_string_body(b@, i as int) == Some((Seq::<u16>::empty(), i as int + 1)));
+            assert(out@ + Seq::<u16>::empty() =~= out@);
+            return Ok((out, i + 1));
+        } else if c == b'\\' {
+            proof { lemma_string_body_escape(b@, i as int); }
+            match parse_escape_step(b, i) {
+                Ok((u, next_i)) => {
+                    let ghost prev_out = out@;
+                    out.push(u);
+                    proof {
+                        assert(out@ =~= prev_out + seq![u]);
+                        if spec_parse_string_body(b@, next_i as int) is Some {
+                            let p = spec_parse_string_body(b@, next_i as int)->Some_0;
+                            assert(prev_out + (seq![u] + p.0) =~= out@ + p.0);
+                        }
+                    }
+                    i = next_i;
+                }
+                Err(err) => {
+                    assert(spec_parse_string_body(b@, i as int) is None);
+                    return Err(err);
+                }
+            }
+        } else if c <= 0x1f {
+            assert(spec_parse_string_body(b@, i as int) is None);
+            return Err(ParseError { kind: ParseErrorKind::ControlCharInString, offset: i });
+        } else {
+            match decode_utf8_step(b, i) {
+                Ok((u0, None, next_i)) => {
+                    let ghost prev_out = out@;
+                    out.push(u0);
+                    proof {
+                        assert(out@ =~= prev_out + seq![u0]);
+                        if spec_parse_string_body(b@, next_i as int) is Some {
+                            let p = spec_parse_string_body(b@, next_i as int)->Some_0;
+                            assert(prev_out + (seq![u0] + p.0) =~= out@ + p.0);
+                        }
+                    }
+                    i = next_i;
+                }
+                Ok((u0, Some(u1), next_i)) => {
+                    let ghost prev_out = out@;
+                    out.push(u0);
+                    out.push(u1);
+                    proof {
+                        assert(out@ =~= prev_out + seq![u0, u1]);
+                        if spec_parse_string_body(b@, next_i as int) is Some {
+                            let p = spec_parse_string_body(b@, next_i as int)->Some_0;
+                            assert(prev_out + (seq![u0, u1] + p.0) =~= out@ + p.0);
+                        }
+                    }
+                    i = next_i;
+                }
+                Err(err) => {
+                    assert(spec_parse_string_body(b@, i as int) is None);
+                    return Err(err);
+                }
+            }
+        }
+    }
+}
+
+fn scan_digits(b: &[u8], i0: usize) -> (res: usize)
+    requires i0 <= b@.len(),
+    ensures
+        i0 <= res <= b@.len(),
+        res as int == spec_scan_digits(b@, i0 as int),
+{
+    let mut i = i0;
+    while i < b.len() && b'0' <= b[i] && b[i] <= b'9'
+        invariant
+            i0 <= i <= b@.len(),
+            spec_scan_digits(b@, i0 as int) == spec_scan_digits(b@, i as int),
+        decreases b@.len() - i,
+    {
+        i = i + 1;
+    }
+    i
+}
+
+fn normalize_int_bytes(b: &[u8], start: usize, end: usize) -> (res: String)
+    requires
+        start < end,
+        end <= b@.len(),
+    ensures
+        res@ =~= spec_normalize_int(b@, start as int, end as int),
+{
+    let neg = b[start] == b'-';
+    let d_start = if neg { start + 1 } else { start };
+    let mut nz = d_start;
+    while nz < end && b[nz] == b'0'
+        invariant
+            d_start <= nz <= end <= b@.len(),
+            spec_skip_zeros(b@, d_start as int, end as int) == spec_skip_zeros(b@, nz as int, end as int),
+        decreases end - nz,
+    {
+        nz = nz + 1;
+    }
+    if nz >= end {
+        let mut s = String::new();
+        s.push('0');
+        assert(s@ =~= seq!['0']);
+        return s;
+    }
+    let mut s = String::new();
+    if neg {
+        s.push('-');
+    }
+    let mut k = nz;
+    while k < end
+        invariant
+            nz <= k <= end <= b@.len(),
+            neg ==> s@ =~= seq!['-'] + spec_ascii_chars(b@, nz as int, k as int),
+            !neg ==> s@ =~= spec_ascii_chars(b@, nz as int, k as int),
+        decreases end - k,
+    {
+        let ch: char = b[k] as char;
+        let ghost prev = s@;
+        s.push(ch);
+        assert(spec_ascii_chars(b@, nz as int, k as int + 1) =~= spec_ascii_chars(b@, nz as int, k as int).push(ch));
+        assert(s@ =~= prev.push(ch));
+        if neg {
+            assert(seq!['-'] + spec_ascii_chars(b@, nz as int, k as int + 1) =~= (seq!['-'] + spec_ascii_chars(b@, nz as int, k as int)).push(ch));
+        }
+        k = k + 1;
+    }
+    s
+}
+
+fn parse_number<F: FloatParseOracle>(
+    b: &[u8],
+    start: usize,
+    oracle: &F,
+) -> (res: Result<(JsonValue, usize), ParseError>)
+    requires
+        start < b@.len(),
+        b@[start as int] == b'-' || spec_is_digit(b@[start as int]),
+    ensures
+        match res {
+            Ok((v, end)) =>
+                spec_parse_number(oracle, b@, start as int) == Some((json_value_view(v), end as int))
+                && json_value_btree_inv_deep(v)
+                && start < end && end <= b@.len(),
+            Err(_) => spec_parse_number(oracle, b@, start as int) is None,
+        },
+{
+    let _n = b.len();
+    let mut i = start;
+    if b[i] == b'-' {
+        i = i + 1;
+    }
+    let inf_pat: [u8; 8] = [b'I', b'n', b'f', b'i', b'n', b'i', b't', b'y'];
+    assert(inf_pat@ =~= seq![b'I', b'n', b'f', b'i', b'n', b'i', b't', b'y']);
+    if starts_with_bytes(b, i, &inf_pat) {
+        let f = oracle.neg_infinity();
+        return Ok((JsonValue::Float(f), i + 8));
+    }
+    let nan_pat: [u8; 3] = [b'N', b'a', b'N'];
+    assert(nan_pat@ =~= seq![b'N', b'a', b'N']);
+    if starts_with_bytes(b, i, &nan_pat) {
+        let f = oracle.nan();
+        return Ok((JsonValue::Float(f), i + 3));
+    }
+    if i >= b.len() {
+        return Err(ParseError { kind: ParseErrorKind::InvalidNumber, offset: i });
+    }
+    let c = b[i];
+    if c == b'0' {
+        i = i + 1;
+    } else if b'1' <= c && c <= b'9' {
+        i = scan_digits(b, i + 1);
+    } else {
+        return Err(ParseError { kind: ParseErrorKind::InvalidNumber, offset: i });
+    }
+    let mut is_float = false;
+    if i < b.len() && b[i] == b'.' {
+        is_float = true;
+        i = i + 1;
+        if !(i < b.len() && b'0' <= b[i] && b[i] <= b'9') {
+            return Err(ParseError { kind: ParseErrorKind::ExpectedDigitAfterDecimal, offset: i });
+        }
+        i = scan_digits(b, i);
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        is_float = true;
+        i = i + 1;
+        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+            i = i + 1;
+        }
+        if !(i < b.len() && b'0' <= b[i] && b[i] <= b'9') {
+            return Err(ParseError { kind: ParseErrorKind::ExpectedDigitInExponent, offset: i });
+        }
+        i = scan_digits(b, i);
+    }
+    if is_float {
+        let slice = vstd::slice::slice_subrange(b, start, i);
+        assert(slice@ =~= b@.subrange(start as int, i as int));
+        match oracle.parse_float(slice) {
+            Some(f) => Ok((JsonValue::Float(f), i)),
+            None => Err(ParseError { kind: ParseErrorKind::InvalidFloat, offset: i }),
+        }
+    } else {
+        let s = normalize_int_bytes(b, start, i);
+        Ok((JsonValue::Int(s), i))
+    }
+}
+
+fn parse_value<F: FloatParseOracle>(
+    b: &[u8],
+    i: usize,
+    depth: usize,
+    oracle: &F,
+) -> (res: Result<(JsonValue, usize), ParseError>)
+    requires
+        i <= b@.len(),
+        depth <= MAX_JSON_DEPTH,
+    ensures
+        match res {
+            Ok((v, end)) =>
+                spec_parse_value(oracle, b@, i as int, depth as nat) == Some((json_value_view(v), end as int))
+                && json_value_btree_inv_deep(v)
+                && i < end && end <= b@.len(),
+            Err(_) => spec_parse_value(oracle, b@, i as int, depth as nat) is None,
+        },
+    decreases (MAX_JSON_DEPTH - depth) as int, 1nat,
+{
+    let _n = b.len();
+    if i >= _n {
+        return Err(ParseError { kind: ParseErrorKind::UnexpectedEof, offset: i });
+    }
+    let c = b[i];
+    if c == b'n' {
+        let pat: [u8; 4] = [b'n', b'u', b'l', b'l'];
+        assert(pat@ =~= seq![b'n', b'u', b'l', b'l']);
+        if starts_with_bytes(b, i, &pat) {
+            Ok((JsonValue::Null, i + 4))
+        } else {
+            Err(ParseError { kind: ParseErrorKind::InvalidLiteral, offset: i })
+        }
+    } else if c == b't' {
+        let pat: [u8; 4] = [b't', b'r', b'u', b'e'];
+        assert(pat@ =~= seq![b't', b'r', b'u', b'e']);
+        if starts_with_bytes(b, i, &pat) {
+            Ok((JsonValue::Bool(true), i + 4))
+        } else {
+            Err(ParseError { kind: ParseErrorKind::InvalidLiteral, offset: i })
+        }
+    } else if c == b'f' {
+        let pat: [u8; 5] = [b'f', b'a', b'l', b's', b'e'];
+        assert(pat@ =~= seq![b'f', b'a', b'l', b's', b'e']);
+        if starts_with_bytes(b, i, &pat) {
+            Ok((JsonValue::Bool(false), i + 5))
+        } else {
+            Err(ParseError { kind: ParseErrorKind::InvalidLiteral, offset: i })
+        }
+    } else if c == b'N' {
+        let pat: [u8; 3] = [b'N', b'a', b'N'];
+        assert(pat@ =~= seq![b'N', b'a', b'N']);
+        if starts_with_bytes(b, i, &pat) {
+            Ok((JsonValue::Float(oracle.nan()), i + 3))
+        } else {
+            Err(ParseError { kind: ParseErrorKind::InvalidLiteral, offset: i })
+        }
+    } else if c == b'I' {
+        let pat: [u8; 8] = [b'I', b'n', b'f', b'i', b'n', b'i', b't', b'y'];
+        assert(pat@ =~= seq![b'I', b'n', b'f', b'i', b'n', b'i', b't', b'y']);
+        if starts_with_bytes(b, i, &pat) {
+            Ok((JsonValue::Float(oracle.infinity()), i + 8))
+        } else {
+            Err(ParseError { kind: ParseErrorKind::InvalidLiteral, offset: i })
+        }
+    } else if c == b'"' {
+        match parse_string(b, i) {
+            Ok((s, end)) => Ok((JsonValue::Str(s), end)),
+            Err(e) => Err(e),
+        }
+    } else if c == b'[' {
+        parse_array(b, i, depth, oracle)
+    } else if c == b'{' {
+        parse_object(b, i, depth, oracle)
+    } else if c == b'-' || (b'0' <= c && c <= b'9') {
+        parse_number(b, i, oracle)
+    } else {
+        Err(ParseError { kind: ParseErrorKind::UnexpectedCharacter, offset: i })
+    }
+}
+
+proof fn lemma_json_value_view_array(a: Vec<JsonValue>)
+    ensures json_value_view(JsonValue::Array(a)) == SpecJsonValue::Array(seq_json_view(a@)),
+{
+    let s1 = match json_value_view(JsonValue::Array(a)) {
+        SpecJsonValue::Array(s) => s,
+        _ => Seq::empty(),
+    };
+    assert(s1 =~= seq_json_view(a@));
+}
+
+fn parse_array<F: FloatParseOracle>(
+    b: &[u8],
+    i0: usize,
+    depth: usize,
+    oracle: &F,
+) -> (res: Result<(JsonValue, usize), ParseError>)
+    requires
+        i0 < b@.len(),
+        b@[i0 as int] == b'[',
+        depth <= MAX_JSON_DEPTH,
+    ensures
+        match res {
+            Ok((v, end)) =>
+                spec_parse_value(oracle, b@, i0 as int, depth as nat) == Some((json_value_view(v), end as int))
+                && json_value_btree_inv_deep(v)
+                && i0 < end && end <= b@.len(),
+            Err(_) => spec_parse_value(oracle, b@, i0 as int, depth as nat) is None,
+        },
+    decreases (MAX_JSON_DEPTH - depth) as int, 0nat,
+{
+    let _n = b.len();
+    if depth >= MAX_JSON_DEPTH {
+        return Err(ParseError { kind: ParseErrorKind::MaxDepthExceeded, offset: i0 });
+    }
+    let next_depth = depth + 1;
+    let i1 = skip_ws(b, i0 + 1);
+    if i1 < b.len() && b[i1] == b']' {
+        let out: Vec<JsonValue> = Vec::new();
+        proof {
+            lemma_json_value_view_array(out);
+            assert(seq_json_view(out@) =~= Seq::<SpecJsonValue>::empty());
+        }
+        return Ok((JsonValue::Array(out), i1 + 1));
+    }
+    let mut out: Vec<JsonValue> = Vec::new();
+    let mut i: usize = i1;
+    assert(seq_json_view(out@) =~= Seq::<SpecJsonValue>::empty());
+    loop
+        invariant
+            i0 < i <= b@.len(),
+            next_depth == depth + 1,
+            next_depth <= MAX_JSON_DEPTH,
+            forall|k: int| 0 <= k < out@.len() ==> json_value_btree_inv_deep(out@[k]),
+            spec_parse_value(oracle, b@, i0 as int, depth as nat) == match spec_parse_array_elems(oracle, b@, i as int, next_depth as nat, seq_json_view(out@)) {
+                Some((elems, end)) => Some((SpecJsonValue::Array(elems), end)),
+                None => None,
+            },
+        decreases b@.len() - i,
+    {
+        let j1 = skip_ws(b, i);
+        let (v, j2) = match parse_value(b, j1, next_depth, oracle) {
+            Ok(pair) => pair,
+            Err(e) => {
+                assert(spec_parse_array_elems(oracle, b@, i as int, next_depth as nat, seq_json_view(out@)) is None);
+                return Err(e);
+            }
+        };
+        let ghost prev_view = seq_json_view(out@);
+        out.push(v);
+        assert(seq_json_view(out@) =~= prev_view.push(json_value_view(v)));
+        let j3 = skip_ws(b, j2);
+        if j3 < b.len() && b[j3] == b',' {
+            i = j3 + 1;
+        } else if j3 < b.len() && b[j3] == b']' {
+            proof { lemma_json_value_view_array(out); }
+            return Ok((JsonValue::Array(out), j3 + 1));
+        } else {
+            assert(spec_parse_array_elems(oracle, b@, i as int, next_depth as nat, prev_view) is None);
+            return Err(ParseError { kind: ParseErrorKind::ExpectedCommaOrBracket, offset: j3 });
+        }
+    }
+}
+
+proof fn lemma_json_value_view_object(o: BTreeMap<JsonKey, JsonValue>)
+    ensures json_value_view(JsonValue::Object(o)) == SpecJsonValue::Object(map_json_view(o@)),
+{
+    let m1 = match json_value_view(JsonValue::Object(o)) {
+        SpecJsonValue::Object(m) => m,
+        _ => Map::empty(),
+    };
+    assert(m1 =~= map_json_view(o@));
+}
+
+proof fn lemma_map_json_view_insert(
+    prev_map: Map<JsonKey, JsonValue>,
+    new_map: Map<JsonKey, JsonValue>,
+    k_seq: Seq<u16>,
+    ins_key: JsonKey,
+    v: JsonValue,
+)
+    requires
+        ins_key@ == k_seq,
+        new_map.contains_key(ins_key) && new_map[ins_key] == v,
+        forall|k: JsonKey| #[trigger] prev_map.contains_key(k) && k@ != k_seq ==> new_map.contains_key(k) && new_map[k] == prev_map[k],
+        forall|k: JsonKey| #[trigger] new_map.contains_key(k) && k@ != k_seq ==> prev_map.contains_key(k) && new_map[k] == prev_map[k],
+        forall|k1: JsonKey, k2: JsonKey|
+            #[trigger] prev_map.contains_key(k1) && #[trigger] prev_map.contains_key(k2) && k1@ == k2@ ==> k1 == k2,
+        forall|k1: JsonKey, k2: JsonKey|
+            #[trigger] new_map.contains_key(k1) && #[trigger] new_map.contains_key(k2) && k1@ == k2@ ==> k1 == k2,
+    ensures
+        map_json_view(new_map) =~= map_json_view(prev_map).insert(k_seq, json_value_view(v)),
+{
+    let new_view = map_json_view(new_map);
+    let expected = map_json_view(prev_map).insert(k_seq, json_value_view(v));
+    assert forall|s: Seq<u16>| new_view.dom().contains(s) <==> expected.dom().contains(s) by {
+        if s == k_seq {
+            assert(new_map.contains_key(ins_key) && ins_key@ == k_seq);
+        } else {
+            if new_view.dom().contains(s) {
+                let k = choose|k: JsonKey| #[trigger] new_map.contains_key(k) && k@ == s;
+                assert(k@ != k_seq);
+                assert(prev_map.contains_key(k));
+            }
+            if expected.dom().contains(s) {
+                let k = choose|k: JsonKey| #[trigger] prev_map.contains_key(k) && k@ == s;
+                assert(k@ != k_seq);
+                assert(new_map.contains_key(k));
+            }
+        }
+    };
+    assert forall|s: Seq<u16>| new_view.dom().contains(s) implies new_view[s] == expected[s] by {
+        let k = choose|k: JsonKey| #[trigger] new_map.contains_key(k) && k@ == s;
+        if s == k_seq {
+            assert(k == ins_key);
+            assert(new_map[k] == v);
+        } else {
+            let kp = choose|kp: JsonKey| #[trigger] prev_map.contains_key(kp) && kp@ == s;
+            assert(k@ != k_seq);
+            assert(prev_map.contains_key(k));
+            assert(k == kp);
+            assert(new_map[k] == prev_map[kp]);
+        }
+    };
+    assert(new_view =~= expected);
+}
+
+proof fn lemma_btree_inv_keys_unique(o: &BTreeMap<JsonKey, JsonValue>)
+    requires
+        btree_map_inv(o),
+        obeys_cmp::<JsonKey>(),
+        obeys_cmp_deep_eq::<JsonKey>(),
+    ensures
+        forall|k1: JsonKey, k2: JsonKey|
+            #[trigger] o@.contains_key(k1) && #[trigger] o@.contains_key(k2) && k1@ == k2@ ==> k1 == k2,
+{
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
+    assert forall|k1: JsonKey, k2: JsonKey|
+        #[trigger] o@.contains_key(k1) && #[trigger] o@.contains_key(k2) && k1@ == k2@
+    implies k1 == k2 by {
+        assert(k1.deep_view() =~= k1@);
+        assert(k2.deep_view() =~= k2@);
+        assert(k1.cmp_spec(&k2) is Equal);
+    };
+}
+
+fn insert_object_field(
+    out: &mut BTreeMap<JsonKey, JsonValue>,
+    k_units: Vec<u16>,
+    v: JsonValue,
+)
+    requires
+        btree_map_inv(old(out)),
+        obeys_cmp::<JsonKey>(),
+        obeys_cmp_deep_eq::<JsonKey>(),
+        forall|k: JsonKey| #[trigger] old(out)@.contains_key(k) ==> json_value_btree_inv_deep(old(out)@[k]),
+        json_value_btree_inv_deep(v),
+    ensures
+        btree_map_inv(final(out)),
+        forall|k: JsonKey| #[trigger] final(out)@.contains_key(k) ==> json_value_btree_inv_deep(final(out)@[k]),
+        map_json_view(final(out)@) =~= map_json_view(old(out)@).insert(k_units@, json_value_view(v)),
+{
+    let ghost prev_map = out@;
+    let ghost k_seq = k_units@;
+    proof { lemma_btree_inv_keys_unique(out); }
+    let key = JsonKey(k_units);
+    let _old_val = out.insert(key, v);
+    proof {
+        broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+        reveal(vstd::laws_cmp::obeys_cmp_ord);
+        lemma_btree_inv_keys_unique(out);
+        let ins_key: JsonKey = match _old_val {
+            Some(_) => {
+                let sk = choose|stored_key: JsonKey|
+                    #[trigger] prev_map.contains_key(stored_key)
+                    && key.cmp_spec(&stored_key) is Equal
+                    && out@ == prev_map.insert(stored_key, v);
+                assert(sk.deep_view() =~= sk@);
+                assert(key.deep_view() =~= key@);
+                assert(sk@ == k_seq);
+                sk
+            }
+            None => {
+                assert(out@ == prev_map.insert(key, v));
+                key
+            }
+        };
+        assert(ins_key@ == k_seq);
+        assert(out@ == prev_map.insert(ins_key, v));
+        assert(out@.contains_key(ins_key) && out@[ins_key] == v);
+        assert forall|k: JsonKey| #[trigger] prev_map.contains_key(k) && k@ != k_seq implies out@.contains_key(k) && out@[k] == prev_map[k] by {
+            assert(k != ins_key);
+        };
+        assert forall|k: JsonKey| #[trigger] out@.contains_key(k) && k@ != k_seq implies prev_map.contains_key(k) && out@[k] == prev_map[k] by {
+            assert(k != ins_key);
+        };
+        lemma_map_json_view_insert(prev_map, out@, k_seq, ins_key, v);
+    }
+}
+
+fn parse_object<F: FloatParseOracle>(
+    b: &[u8],
+    i0: usize,
+    depth: usize,
+    oracle: &F,
+) -> (res: Result<(JsonValue, usize), ParseError>)
+    requires
+        i0 < b@.len(),
+        b@[i0 as int] == b'{',
+        depth <= MAX_JSON_DEPTH,
+    ensures
+        match res {
+            Ok((v, end)) =>
+                spec_parse_value(oracle, b@, i0 as int, depth as nat) == Some((json_value_view(v), end as int))
+                && json_value_btree_inv_deep(v)
+                && i0 < end && end <= b@.len(),
+            Err(_) => spec_parse_value(oracle, b@, i0 as int, depth as nat) is None,
+        },
+    decreases (MAX_JSON_DEPTH - depth) as int, 0nat,
+{
+    let _n = b.len();
+    if depth >= MAX_JSON_DEPTH {
+        return Err(ParseError { kind: ParseErrorKind::MaxDepthExceeded, offset: i0 });
+    }
+    proof { lemma_json_key_obeys_cmp(); }
+    let next_depth = depth + 1;
+    let i1 = skip_ws(b, i0 + 1);
+    let mut out: BTreeMap<JsonKey, JsonValue> = BTreeMap::new();
+    if i1 < b.len() && b[i1] == b'}' {
+        proof {
+            assert(map_json_view(out@) =~= Map::<Seq<u16>, SpecJsonValue>::empty());
+            lemma_json_value_view_object(out);
+        }
+        return Ok((JsonValue::Object(out), i1 + 1));
+    }
+    let mut i: usize = i1;
+    assert(map_json_view(out@) =~= Map::<Seq<u16>, SpecJsonValue>::empty());
+    loop
+        invariant
+            i0 < i <= b@.len(),
+            i1 as int == spec_skip_ws(b@, i0 as int + 1),
+            !(i1 < b@.len() && b@[i1 as int] == b'}'),
+            next_depth == depth + 1,
+            next_depth <= MAX_JSON_DEPTH,
+            btree_map_inv(&out),
+            obeys_cmp::<JsonKey>(),
+            obeys_cmp_deep_eq::<JsonKey>(),
+            forall|k: JsonKey| #[trigger] out@.contains_key(k) ==> json_value_btree_inv_deep(out@[k]),
+            spec_parse_value(oracle, b@, i0 as int, depth as nat) == match spec_parse_object_fields(oracle, b@, i as int, next_depth as nat, map_json_view(out@)) {
+                Some((fields, end)) => Some((SpecJsonValue::Object(fields), end)),
+                None => None,
+            },
+        decreases b@.len() - i,
+    {
+        let j1 = skip_ws(b, i);
+        if !(j1 < b.len() && b[j1] == b'"') {
+            assert(spec_parse_object_fields(oracle, b@, i as int, next_depth as nat, map_json_view(out@)) is None);
+            return Err(ParseError { kind: ParseErrorKind::ExpectedObjectKey, offset: j1 });
+        }
+        let (k_units, j2) = match parse_string(b, j1) {
+            Ok(pair) => pair,
+            Err(e) => {
+                assert(spec_parse_object_fields(oracle, b@, i as int, next_depth as nat, map_json_view(out@)) is None);
+                return Err(e);
+            }
+        };
+        let j3 = skip_ws(b, j2);
+        if !(j3 < b.len() && b[j3] == b':') {
+            assert(spec_parse_object_fields(oracle, b@, i as int, next_depth as nat, map_json_view(out@)) is None);
+            return Err(ParseError { kind: ParseErrorKind::ExpectedColon, offset: j3 });
+        }
+        let j4 = skip_ws(b, j3 + 1);
+        let (v, j5) = match parse_value(b, j4, next_depth, oracle) {
+            Ok(pair) => pair,
+            Err(e) => {
+                assert(spec_parse_object_fields(oracle, b@, i as int, next_depth as nat, map_json_view(out@)) is None);
+                return Err(e);
+            }
+        };
+        let ghost prev_view = map_json_view(out@);
+        insert_object_field(&mut out, k_units, v);
+        let j6 = skip_ws(b, j5);
+        if j6 < b.len() && b[j6] == b',' {
+            i = j6 + 1;
+        } else if j6 < b.len() && b[j6] == b'}' {
+            proof { lemma_json_value_view_object(out); }
+            return Ok((JsonValue::Object(out), j6 + 1));
+        } else {
+            assert(spec_parse_object_fields(oracle, b@, i as int, next_depth as nat, prev_view) is None);
+            return Err(ParseError { kind: ParseErrorKind::ExpectedCommaOrBrace, offset: j6 });
+        }
+    }
+}
+
+/// Checked JSON parser verified against the trusted in-repo grammar specification
+/// `spec_parse_json`. Establishes recursive `json_value_btree_inv_deep` on the
+/// returned `JsonValue`.
+pub fn parse_json_checked<F: FloatParseOracle>(
+    b: &[u8],
+    oracle: &F,
+) -> (res: Result<JsonValue, ParseError>)
+    ensures
+        match res {
+            Ok(v) =>
+                spec_parse_json(oracle, b@) == Some(json_value_view(v))
+                && json_value_btree_inv_deep(v),
+            Err(_) => spec_parse_json(oracle, b@) is None,
+        },
+{
+    let i0 = skip_ws(b, 0);
+    let (v, i1) = match parse_value(b, i0, 0, oracle) {
+        Ok(pair) => pair,
+        Err(e) => return Err(e),
+    };
+    let i2 = skip_ws(b, i1);
+    if i2 != b.len() {
+        return Err(ParseError { kind: ParseErrorKind::TrailingCharacters, offset: i2 });
+    }
+    Ok(v)
+}
+
+// ---------------------------------------------------------------------------
+// Checked ledger request extraction & checked ledger chain orchestration
+// ---------------------------------------------------------------------------
+
+/// Error returned by `extract_ledger_request_entries`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LedgerRequestError {
+    RequestNotObject,
+    MissingEntries,
+    EntriesNotArray,
+}
+
+/// Extract the `"entries"` array from a parsed `verify_ledger` request object
+/// inside checked code, preserving `json_value_btree_inv_deep` on every entry.
+pub fn extract_ledger_request_entries(
+    req: &JsonValue,
+) -> (res: Result<&Vec<JsonValue>, LedgerRequestError>)
+    requires
+        json_value_btree_inv_deep(*req),
+    ensures
+        match res {
+            Ok(entries) =>
+                forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv_deep(entries@[i]),
+            Err(_) => true,
+        },
+{
+    proof { lemma_json_key_obeys_cmp(); }
+    match req {
+        JsonValue::Object(o) => {
+            let mut key_units: Vec<u16> = Vec::new();
+            key_units.push(b'e' as u16);
+            key_units.push(b'n' as u16);
+            key_units.push(b't' as u16);
+            key_units.push(b'r' as u16);
+            key_units.push(b'i' as u16);
+            key_units.push(b'e' as u16);
+            key_units.push(b's' as u16);
+            let key = JsonKey(key_units);
+            match o.get(&key) {
+                Some(JsonValue::Array(entries)) => {
+                    proof {
+                        let mk = choose|mk: JsonKey|
+                            #[trigger] o@.contains_key(mk)
+                            && key.cmp_spec(&mk) is Equal
+                            && o@[mk] == JsonValue::Array(*entries);
+                        assert(json_value_btree_inv_deep(o@[mk]));
+                    }
+                    Ok(entries)
+                }
+                Some(_) => Err(LedgerRequestError::EntriesNotArray),
+                None => Err(LedgerRequestError::MissingEntries),
+            }
+        }
+        _ => Err(LedgerRequestError::RequestNotObject),
+    }
+}
+
+/// Trusted oracle boundary for ledger entry SHA-256 hashing and HMAC-SHA256
+/// signature computation.
+///
+/// Trust trade-off (explicitly approved for v0.15.0): canonical JSON
+/// serialization, hashed-body projection, SHA-256, and HMAC-SHA256 remain
+/// unchecked in `verifier.rs` / `crypto.rs` behind this trait boundary.
+pub trait LedgerCryptoOracle {
+    fn entry_hash(&self, obj: &BTreeMap<JsonKey, JsonValue>) -> Vec<u8>;
+    fn entry_signature(&self, key: &[u8], seq_bytes: &[u8], stored_hash: &[u8]) -> Vec<u8>;
+}
+
+/// Checked orchestration of `verify_ledger_chain`: extracts ledger fields,
+/// queries `LedgerCryptoOracle` once per entry, assembles raw entries, prepares
+/// boolean flags, and invokes `decide_ledger_chain`.
+///
+/// Discharges both `json_value_btree_inv` (from `json_value_btree_inv_deep`) and
+/// `extracted@.len() == crypto_inputs@.len()` inside Verus on this checked path.
+pub fn verify_ledger_chain_checked<O: LedgerCryptoOracle>(
+    entries: &Vec<JsonValue>,
+    signing_key: Option<&[u8]>,
+    genesis: &Vec<u16>,
+    oracle: &O,
+) -> (res: (Vec<LedgerExtracted>, Vec<LedgerReason>))
+    requires
+        forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv_deep(entries@[i]),
+    ensures
+        res.0@.len() == entries@.len(),
+        forall|i: int| 0 <= i < res.0@.len() ==> extracted_entry_matches(&entries@[i], &res.0@[i]),
+        res.1@.len() == 0 ==> signing_key is Some,
+{
+    assert(forall|i: int| 0 <= i < entries@.len() ==> json_value_btree_inv(&entries@[i])) by {
+        assert forall|i: int| 0 <= i < entries@.len() implies json_value_btree_inv(&entries@[i]) by {
+            assert(json_value_btree_inv_deep(entries@[i]));
+        }
+    };
+    let extracted = extract_ledger_entries(entries);
+    let mut crypto_inputs: Vec<LedgerCryptoInputs> = Vec::new();
+    let mut i: usize = 0;
+    while i < entries.len()
+        invariant
+            i <= entries@.len(),
+            extracted@.len() == entries@.len(),
+            crypto_inputs@.len() == i,
+        decreases entries@.len() - i,
+    {
+        if !extracted[i].is_object {
+            crypto_inputs.push(LedgerCryptoInputs {
+                recomputed_hash: Vec::new(),
+                expected_signature: None,
+            });
+        } else {
+            let recomputed_hash = match &entries[i] {
+                JsonValue::Object(o) => oracle.entry_hash(o),
+                _ => Vec::new(),
+            };
+            let expected_signature = match (signing_key, &extracted[i].seq_digits) {
+                (Some(key), Some(seq_bytes)) => {
+                    Some(oracle.entry_signature(
+                        key,
+                        seq_bytes.as_slice(),
+                        extracted[i].stored_entry_hash_lossy.as_slice(),
+                    ))
+                }
+                _ => None,
+            };
+            crypto_inputs.push(LedgerCryptoInputs {
+                recomputed_hash,
+                expected_signature,
+            });
+        }
+        i = i + 1;
+    }
+    let raw_entries = assemble_ledger_raw(&extracted, &crypto_inputs);
+    let has_key = signing_key.is_some();
+    let inputs = prepare_ledger_flags(&raw_entries, genesis, has_key);
+    let reasons = decide_ledger_chain(&inputs, has_key);
+    (extracted, reasons)
+}
+
 } // verus!
 
 impl Clone for JsonKey {

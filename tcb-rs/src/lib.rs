@@ -1336,4 +1336,74 @@ mod tests {
         }
         assert_eq!(random_pairs, 1_000_000);
     }
+
+    // ---------------- v0.15 checked parser & ledger path ----------------
+
+    #[test]
+    fn checked_parser_non_rfc_acceptance_and_rejections() {
+        use crate::json::parse_bytes;
+
+        // Python NaN / Infinity / -Infinity / -NaN
+        assert!(matches!(parse("NaN"), Ok(JsonValue::Float(f)) if f.is_nan()));
+        assert!(matches!(parse("-NaN"), Ok(JsonValue::Float(f)) if f.is_nan()));
+        assert!(matches!(parse("Infinity"), Ok(JsonValue::Float(f)) if f.is_infinite() && f.is_sign_positive()));
+        assert!(matches!(parse("-Infinity"), Ok(JsonValue::Float(f)) if f.is_infinite() && f.is_sign_negative()));
+
+        // Last duplicate key wins
+        let dup = parse(r#"{"a":1,"b":2,"a":3}"#).unwrap();
+        assert_eq!(dup.get("a"), Some(&JsonValue::Int("3".to_string())));
+
+        // Lone surrogates accepted via \uXXXX
+        let lone = parse(r#""\ud800\udc00\ud800""#).unwrap();
+        assert_eq!(lone.as_u16(), Some(&[0xd800u16, 0xdc00u16, 0xd800u16][..]));
+
+        // Arbitrary-precision integer normalization (-0 -> "0", huge int preserved)
+        assert_eq!(parse("-0").unwrap(), JsonValue::Int("0".to_string()));
+        let huge = "99999999999999999999999999999999999999999999999999";
+        assert_eq!(parse(huge).unwrap(), JsonValue::Int(huge.to_string()));
+        assert!(parse("01").is_err());
+        assert!(parse("-01").is_err());
+
+        // Depth 256 accepted, 257 rejected
+        let d256 = format!("{}{}", "[".repeat(256), "]".repeat(256));
+        assert!(parse(&d256).is_ok());
+        let d257 = format!("{}{}", "[".repeat(257), "]".repeat(257));
+        assert!(parse(&d257).is_err());
+
+        // Raw invalid UTF-8 bytes rejected by parse_bytes
+        // Overlong 2-byte NUL: 0xC0 0x80
+        assert!(parse_bytes(&[b'"', 0xc0, 0x80, b'"']).is_err());
+        // Overlong 3-byte '/': 0xE0 0x80 0xAF
+        assert!(parse_bytes(&[b'"', 0xe0, 0x80, 0xaf, b'"']).is_err());
+        // UTF-8-encoded surrogate U+D800: 0xED 0xA0 0x80
+        assert!(parse_bytes(&[b'"', 0xed, 0xa0, 0x80, b'"']).is_err());
+        // Truncated 4-byte sequence
+        assert!(parse_bytes(&[b'"', 0xf0, 0x9f, 0x98, b'"']).is_err());
+        // Unescaped control byte 0x01
+        assert!(parse_bytes(&[b'"', 0x01, b'"']).is_err());
+        // Valid 4-byte UTF-8 emoji U+1F600 -> surrogate pair D83D DE00
+        let emoji = parse_bytes(&[b'"', 0xf0, 0x9f, 0x98, 0x80, b'"']).unwrap();
+        assert_eq!(emoji.as_u16(), Some(&[0xd83du16, 0xde00u16][..]));
+    }
+
+    #[test]
+    fn checked_ledger_request_extraction_errors() {
+        use crate::decision_core::{extract_ledger_request_entries, LedgerRequestError};
+
+        assert_eq!(
+            extract_ledger_request_entries(&p("[]")),
+            Err(LedgerRequestError::RequestNotObject)
+        );
+        assert_eq!(
+            extract_ledger_request_entries(&p("{}")),
+            Err(LedgerRequestError::MissingEntries)
+        );
+        assert_eq!(
+            extract_ledger_request_entries(&p(r#"{"entries": 42}"#)),
+            Err(LedgerRequestError::EntriesNotArray)
+        );
+        let req = p(r#"{"op":"verify_ledger","entries":[{"seq":0}]}"#);
+        let entries = extract_ledger_request_entries(&req).unwrap();
+        assert_eq!(entries.len(), 1);
+    }
 }

@@ -11,10 +11,10 @@
 
 use crate::crypto::{ct_eq, hmac_sha256_hex, sha256_hex};
 use crate::decision_core::{
-    assemble_ledger_raw, decide_action_proof, decide_capability_chain, decide_ledger_chain,
-    decide_policy_lineage, extract_ledger_entries, prepare_ledger_flags, ActionPrivEntry,
-    ActionProofInput, CapReason, CapTokenInput, ExtDec, FiniteDec, LedgerCryptoInputs,
-    LedgerReason, LineageReason, PolicyAnchorInput, PolicyViewInput, ProofReason, RefinementError,
+    decide_action_proof, decide_capability_chain, decide_policy_lineage,
+    verify_ledger_chain_checked, ActionPrivEntry, ActionProofInput, CapReason, CapTokenInput,
+    ExtDec, FiniteDec, LedgerCryptoOracle, LedgerReason, LineageReason, PolicyAnchorInput,
+    PolicyViewInput, ProofReason, RefinementError,
 };
 use crate::json::{
     cmp_code_points, display_from_u16_le_bytes, has_unpaired_surrogate, str_from_u16, u16_from_str,
@@ -538,41 +538,29 @@ fn seq_string(o: &Obj) -> Option<String> {
     }
 }
 
-pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) -> Verdict {
-    let genesis = u16_from_str(GENESIS_HASH);
-    let entries_vec: Vec<JsonValue> = entries.to_vec();
-    let extracted = extract_ledger_entries(&entries_vec);
-    let mut crypto_inputs: Vec<LedgerCryptoInputs> = Vec::with_capacity(entries_vec.len());
+/// Unchecked trusted cryptographic component (`LedgerCryptoOracle`) for
+/// `verify_ledger_chain_checked`: computes canonical SHA-256 entry hashes and
+/// HMAC-SHA256 entry signatures outside `verus!`.
+struct StdLedgerCryptoOracle;
 
-    for (e, ex) in entries_vec.iter().zip(extracted.iter()) {
-        if !ex.is_object {
-            crypto_inputs.push(LedgerCryptoInputs {
-                recomputed_hash: Vec::new(),
-                expected_signature: None,
-            });
-            continue;
-        }
-        let recomputed_hash = match e {
-            JsonValue::Object(o) => ledger_entry_hash(o).into_bytes(),
-            _ => Vec::new(),
-        };
-        let expected_signature = match (signing_key, &ex.seq_digits) {
-            (Some(key), Some(seq_bytes)) => {
-                let seq_str = String::from_utf8_lossy(seq_bytes);
-                let stored_str = String::from_utf8_lossy(&ex.stored_entry_hash_lossy);
-                Some(ledger_signature(key, &seq_str, &stored_str).into_bytes())
-            }
-            _ => None,
-        };
-        crypto_inputs.push(LedgerCryptoInputs {
-            recomputed_hash,
-            expected_signature,
-        });
+impl LedgerCryptoOracle for StdLedgerCryptoOracle {
+    fn entry_hash(&self, obj: &BTreeMap<JsonKey, JsonValue>) -> Vec<u8> {
+        ledger_entry_hash(obj).into_bytes()
     }
 
-    let raw_entries = assemble_ledger_raw(&extracted, &crypto_inputs);
-    let inputs = prepare_ledger_flags(&raw_entries, &genesis, signing_key.is_some());
-    let reasons = decide_ledger_chain(&inputs, signing_key.is_some());
+    fn entry_signature(&self, key: &[u8], seq_bytes: &[u8], stored_hash: &[u8]) -> Vec<u8> {
+        let seq_str = String::from_utf8_lossy(seq_bytes);
+        let stored_str = String::from_utf8_lossy(stored_hash);
+        ledger_signature(key, &seq_str, &stored_str).into_bytes()
+    }
+}
+
+/// Checked-path entry point accepting `&Vec<JsonValue>` directly from
+/// `decision_core::extract_ledger_request_entries` without cloning.
+pub fn verify_ledger_chain_vec(entries: &Vec<JsonValue>, signing_key: Option<&[u8]>) -> Verdict {
+    let genesis = u16_from_str(GENESIS_HASH);
+    let (extracted, reasons) =
+        verify_ledger_chain_checked(entries, signing_key, &genesis, &StdLedgerCryptoOracle);
     let mut vd = Verdict::default();
     for r in reasons {
         let msg = match r {
@@ -613,6 +601,11 @@ pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) ->
         vd.push(msg);
     }
     vd
+}
+
+pub fn verify_ledger_chain(entries: &[JsonValue], signing_key: Option<&[u8]>) -> Verdict {
+    let entries_vec: Vec<JsonValue> = entries.to_vec();
+    verify_ledger_chain_vec(&entries_vec, signing_key)
 }
 
 // ---------------------------------------------------------------------------

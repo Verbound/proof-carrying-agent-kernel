@@ -24,9 +24,11 @@ pub struct Decimal {
     pub exp: i64,
 }
 
-// JsonValue is defined inside `decision_core.rs` (within `verus!`) and re-exported here.
-// The JSON parser and canonical serializer in this file remain unchecked by Verus.
-pub use crate::decision_core::{JsonKey, JsonValue};
+// JsonValue and parse_json_checked are defined inside `decision_core.rs` (within `verus!`).
+// Float parsing (FloatParseOracle) and the canonical serializer in this file remain unchecked by Verus.
+pub use crate::decision_core::{
+    parse_json_checked, FloatParseOracle, JsonKey, JsonValue, ParseError, ParseErrorKind,
+};
 
 // ---------------------------------------------------------------------------
 // UTF-16 helpers
@@ -428,278 +430,69 @@ impl fmt::Display for JsonError {
     }
 }
 
+/// Unchecked trusted float-parsing component (`FloatParseOracle`).
+/// Delegates IEEE-754 float literal parsing and Python `NaN`/`Infinity`/`-Infinity`
+/// values to Rust's `std` float parser outside `verus!`.
+pub struct StdFloatParseOracle;
+
+impl FloatParseOracle for StdFloatParseOracle {
+    fn nan(&self) -> f64 {
+        f64::NAN
+    }
+
+    fn infinity(&self) -> f64 {
+        f64::INFINITY
+    }
+
+    fn neg_infinity(&self) -> f64 {
+        f64::NEG_INFINITY
+    }
+
+    fn parse_float(&self, bytes: &[u8]) -> Option<f64> {
+        std::str::from_utf8(bytes).ok().and_then(|s| s.parse::<f64>().ok())
+    }
+}
+
+fn map_parse_error(e: ParseError) -> JsonError {
+    let msg = match e.kind {
+        ParseErrorKind::TrailingCharacters => "trailing characters after JSON value",
+        ParseErrorKind::UnexpectedEof => "unexpected end of input",
+        ParseErrorKind::InvalidLiteral => "invalid literal",
+        ParseErrorKind::UnexpectedCharacter => "unexpected character",
+        ParseErrorKind::MaxDepthExceeded => "maximum nesting depth exceeded",
+        ParseErrorKind::ExpectedCommaOrBracket => "expected ',' or ']' in array",
+        ParseErrorKind::ExpectedObjectKey => "expected string key in object",
+        ParseErrorKind::ExpectedColon => "expected ':' after object key",
+        ParseErrorKind::ExpectedCommaOrBrace => "expected ',' or '}' in object",
+        ParseErrorKind::TruncatedUnicodeEscape => "truncated \\u escape",
+        ParseErrorKind::InvalidUnicodeEscape => "invalid \\u escape",
+        ParseErrorKind::UnterminatedString => "unterminated string",
+        ParseErrorKind::UnterminatedEscape => "unterminated escape",
+        ParseErrorKind::InvalidEscape => "invalid escape",
+        ParseErrorKind::ControlCharInString => "control character in string",
+        ParseErrorKind::InvalidUtf8 => "invalid UTF-8",
+        ParseErrorKind::TruncatedUtf8 => "truncated UTF-8",
+        ParseErrorKind::InvalidNumber => "invalid number",
+        ParseErrorKind::ExpectedDigitAfterDecimal => "expected digit after decimal point",
+        ParseErrorKind::ExpectedDigitInExponent => "expected digit in exponent",
+        ParseErrorKind::InvalidFloat => "invalid float",
+    };
+    JsonError {
+        message: msg.to_string(),
+        offset: e.offset,
+    }
+}
+
+/// Parse raw JSON bytes via `decision_core::parse_json_checked` (checked by Verus
+/// against the trusted in-repo grammar spec `spec_parse_json`, using the unchecked
+/// trusted `StdFloatParseOracle` for float literals).
+pub fn parse_bytes(input: &[u8]) -> Result<JsonValue, JsonError> {
+    parse_json_checked(input, &StdFloatParseOracle).map_err(map_parse_error)
+}
+
+/// Parse a JSON string via `parse_bytes` -> `decision_core::parse_json_checked`.
 pub fn parse(input: &str) -> Result<JsonValue, JsonError> {
-    let mut p = Parser { b: input.as_bytes(), i: 0, depth: 0 };
-    p.skip_ws();
-    let v = p.value()?;
-    p.skip_ws();
-    if p.i != p.b.len() {
-        return Err(p.err("trailing characters after JSON value"));
-    }
-    Ok(v)
-}
-
-const MAX_DEPTH: usize = 256;
-
-struct Parser<'a> {
-    b: &'a [u8],
-    i: usize,
-    depth: usize,
-}
-
-impl<'a> Parser<'a> {
-    fn err(&self, m: &str) -> JsonError {
-        JsonError { message: m.to_string(), offset: self.i }
-    }
-
-    fn skip_ws(&mut self) {
-        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
-            self.i += 1;
-        }
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.b.get(self.i).copied()
-    }
-
-    fn literal(&mut self, lit: &str, v: JsonValue) -> Result<JsonValue, JsonError> {
-        if self.b[self.i..].starts_with(lit.as_bytes()) {
-            self.i += lit.len();
-            Ok(v)
-        } else {
-            Err(self.err("invalid literal"))
-        }
-    }
-
-    fn value(&mut self) -> Result<JsonValue, JsonError> {
-        match self.peek() {
-            None => Err(self.err("unexpected end of input")),
-            Some(b'n') => self.literal("null", JsonValue::Null),
-            Some(b't') => self.literal("true", JsonValue::Bool(true)),
-            Some(b'f') => self.literal("false", JsonValue::Bool(false)),
-            Some(b'N') => self.literal("NaN", JsonValue::Float(f64::NAN)),
-            Some(b'I') => self.literal("Infinity", JsonValue::Float(f64::INFINITY)),
-            Some(b'"') => Ok(JsonValue::Str(self.string()?)),
-            Some(b'[') => self.array(),
-            Some(b'{') => self.object(),
-            Some(c) if c == b'-' || c.is_ascii_digit() => self.number(),
-            Some(_) => Err(self.err("unexpected character")),
-        }
-    }
-
-    fn array(&mut self) -> Result<JsonValue, JsonError> {
-        self.depth += 1;
-        if self.depth > MAX_DEPTH {
-            return Err(self.err("maximum nesting depth exceeded"));
-        }
-        self.i += 1;
-        let mut out = Vec::new();
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(JsonValue::Array(out));
-        }
-        loop {
-            self.skip_ws();
-            out.push(self.value()?);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.i += 1,
-                Some(b']') => {
-                    self.i += 1;
-                    self.depth -= 1;
-                    return Ok(JsonValue::Array(out));
-                }
-                _ => return Err(self.err("expected ',' or ']' in array")),
-            }
-        }
-    }
-
-    fn object(&mut self) -> Result<JsonValue, JsonError> {
-        self.depth += 1;
-        if self.depth > MAX_DEPTH {
-            return Err(self.err("maximum nesting depth exceeded"));
-        }
-        self.i += 1;
-        let mut out: BTreeMap<JsonKey, JsonValue> = BTreeMap::new();
-        self.skip_ws();
-        if self.peek() == Some(b'}') {
-            self.i += 1;
-            self.depth -= 1;
-            return Ok(JsonValue::Object(out));
-        }
-        loop {
-            self.skip_ws();
-            if self.peek() != Some(b'"') {
-                return Err(self.err("expected string key in object"));
-            }
-            let k = self.string()?;
-            self.skip_ws();
-            if self.peek() != Some(b':') {
-                return Err(self.err("expected ':' after object key"));
-            }
-            self.i += 1;
-            self.skip_ws();
-            let v = self.value()?;
-            out.insert(JsonKey(k), v);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.i += 1,
-                Some(b'}') => {
-                    self.i += 1;
-                    self.depth -= 1;
-                    return Ok(JsonValue::Object(out));
-                }
-                _ => return Err(self.err("expected ',' or '}' in object")),
-            }
-        }
-    }
-
-    fn hex4(&mut self) -> Result<u16, JsonError> {
-        if self.i + 4 > self.b.len() {
-            return Err(self.err("truncated \\u escape"));
-        }
-        let mut v: u16 = 0;
-        for _ in 0..4 {
-            let c = self.b[self.i];
-            let d = match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'f' => c - b'a' + 10,
-                b'A'..=b'F' => c - b'A' + 10,
-                _ => return Err(self.err("invalid \\u escape")),
-            };
-            v = (v << 4) | d as u16;
-            self.i += 1;
-        }
-        Ok(v)
-    }
-
-    fn string(&mut self) -> Result<Vec<u16>, JsonError> {
-        self.i += 1; // opening quote
-        let mut out: Vec<u16> = Vec::new();
-        loop {
-            let c = match self.peek() {
-                None => return Err(self.err("unterminated string")),
-                Some(c) => c,
-            };
-            match c {
-                b'"' => {
-                    self.i += 1;
-                    return Ok(out);
-                }
-                b'\\' => {
-                    self.i += 1;
-                    let e = match self.peek() {
-                        None => return Err(self.err("unterminated escape")),
-                        Some(e) => e,
-                    };
-                    self.i += 1;
-                    match e {
-                        b'"' => out.push(b'"' as u16),
-                        b'\\' => out.push(b'\\' as u16),
-                        b'/' => out.push(b'/' as u16),
-                        b'b' => out.push(0x08),
-                        b'f' => out.push(0x0c),
-                        b'n' => out.push(0x0a),
-                        b'r' => out.push(0x0d),
-                        b't' => out.push(0x09),
-                        b'u' => out.push(self.hex4()?),
-                        _ => return Err(self.err("invalid escape")),
-                    }
-                }
-                0x00..=0x1f => return Err(self.err("control character in string")),
-                _ => {
-                    // Decode one UTF-8 scalar and re-encode as UTF-16.
-                    let start = self.i;
-                    let len = utf8_len(c).ok_or_else(|| self.err("invalid UTF-8"))?;
-                    if start + len > self.b.len() {
-                        return Err(self.err("truncated UTF-8"));
-                    }
-                    let s = std::str::from_utf8(&self.b[start..start + len])
-                        .map_err(|_| self.err("invalid UTF-8"))?;
-                    for u in s.encode_utf16() {
-                        out.push(u);
-                    }
-                    self.i += len;
-                }
-            }
-        }
-    }
-
-    fn number(&mut self) -> Result<JsonValue, JsonError> {
-        let start = self.i;
-        if self.peek() == Some(b'-') {
-            self.i += 1;
-        }
-        // Optional leading '-' for Python's non-standard -Infinity / -NaN.
-        if self.b[self.i..].starts_with(b"Infinity") {
-            self.i += 8;
-            return Ok(JsonValue::Float(f64::NEG_INFINITY));
-        }
-        if self.b[self.i..].starts_with(b"NaN") {
-            self.i += 3;
-            return Ok(JsonValue::Float(f64::NAN));
-        }
-        match self.peek() {
-            Some(b'0') => self.i += 1,
-            Some(c) if (b'1'..=b'9').contains(&c) => {
-                while matches!(self.peek(), Some(d) if d.is_ascii_digit()) {
-                    self.i += 1;
-                }
-            }
-            _ => return Err(self.err("invalid number")),
-        }
-        let mut is_float = false;
-        if self.peek() == Some(b'.') {
-            is_float = true;
-            self.i += 1;
-            if !matches!(self.peek(), Some(d) if d.is_ascii_digit()) {
-                return Err(self.err("expected digit after decimal point"));
-            }
-            while matches!(self.peek(), Some(d) if d.is_ascii_digit()) {
-                self.i += 1;
-            }
-        }
-        if matches!(self.peek(), Some(b'e' | b'E')) {
-            is_float = true;
-            self.i += 1;
-            if matches!(self.peek(), Some(b'+' | b'-')) {
-                self.i += 1;
-            }
-            if !matches!(self.peek(), Some(d) if d.is_ascii_digit()) {
-                return Err(self.err("expected digit in exponent"));
-            }
-            while matches!(self.peek(), Some(d) if d.is_ascii_digit()) {
-                self.i += 1;
-            }
-        }
-        let lit = std::str::from_utf8(&self.b[start..self.i]).unwrap();
-        if is_float {
-            let f: f64 = lit.parse().map_err(|_| self.err("invalid float"))?;
-            Ok(JsonValue::Float(f))
-        } else {
-            let neg = lit.starts_with('-');
-            let digits = lit.trim_start_matches('-').trim_start_matches('0');
-            if digits.is_empty() {
-                Ok(JsonValue::Int("0".to_string()))
-            } else if neg {
-                Ok(JsonValue::Int(format!("-{}", digits)))
-            } else {
-                Ok(JsonValue::Int(digits.to_string()))
-            }
-        }
-    }
-}
-
-fn utf8_len(c: u8) -> Option<usize> {
-    match c {
-        0x00..=0x7f => Some(1),
-        0xc2..=0xdf => Some(2),
-        0xe0..=0xef => Some(3),
-        0xf0..=0xf4 => Some(4),
-        _ => None,
-    }
+    parse_bytes(input.as_bytes())
 }
 
 // ---------------------------------------------------------------------------
