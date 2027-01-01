@@ -33,7 +33,7 @@ Verbound combines these ideas into a reference prototype for capability-checked,
                                   +---------------------------+                     +---------------------------+
                                   | Upstream MCP Tool Server  |                     | Local SQLite WAL + Keys   |
                                   | (receives only verified   |                     | - Causal ledger (HMAC)    |
-                                  |  calls; stripped meta)    |                     | - Stock tables (HMAC)     |
+                                  |  proxied calls; stripped) |                     | - Stock tables (HMAC)     |
                                   +---------------------------+                     +---------------------------+
 
 Offline / Cross-Check Artifacts:
@@ -55,7 +55,7 @@ The table below separates what Verus and Lean 4 machine-check from what remains 
 | `spec-lean/VerboundSpec/Core.lean` | **Yes** (Lean 4.37.1, 0 `sorry`, 0 custom axioms) | Abstract specification model of capability attenuation and policy non-relaxation (v0.3). |
 | `spec-lean/VerboundSpec/Main.lean` & `Lean.Data.Json` | **No (Trusted)** | JSON parsing, decimal string parsing, and stdin/stdout serialization for `verbound-decide-lean`. |
 | `tcb-rs` remainder & compiled `verbound-tcb` binary | **No (Trusted)** | The `verifier.rs` adapter (including the remaining ledger adapter in `verify_ledger_chain`: `ledger_entry_hash`, `ledger_signature`, pairing of extracted entries with their crypto inputs, conversion of extracted bytes back to `String`, and error-string formatting from `LedgerReason`) and remaining operations (`verify_ed25519_certificate`, `verify_stock_replenishment`, `verify_stock_ledger`), `json.rs` (parser and canonical serializer), the hand-written `Clone`, `Debug`, and `PartialEq` implementations for `JsonValue` (in `decision_core.rs`, outside `verus!`) and the `json.rs` re-export of `JsonValue`, `crypto.rs`, `lib.rs`, `main.rs`, and the compiled `verbound-tcb` binary itself. |
-| `verbound_kernel` (Python reference kernel & MCP proxy) | **No (Trusted)** | Reference runtime, MCP stdio proxy, provenance authority, and SQLite persistence. Differentially tested on Layer 1 decisions, not formally verified. |
+| `verbound_kernel` (Python reference kernel & MCP proxy) | **No (Trusted)** | Reference runtime, MCP stdio proxy, provenance authority, SQLite persistence, and the pure-Python policy-comparison functions (`verify_monotonic_refinement`, `verify_policy_equivalence`, `verify_compression_invariance`). Differentially tested on Layer 1 decisions, not formally verified. |
 | Cryptographic primitives | **No (Trusted)** | Hand-rolled SHA-256 and HMAC-SHA256 in `tcb-rs/src/crypto.rs`, `ed25519-dalek` (Rust), and Python `hashlib`/`hmac`/`cryptography`. Neither `ed25519-dalek` nor Python `cryptography` is formally verified here. |
 | Compilers, linker, runtimes & proof checkers | **No (Trusted)** | `rustc`, LLVM, linker, Verus, Z3, Lean 4 kernel/compiler/runtime, CPython interpreter. |
 | Storage, key management & host OS | **No (Trusted)** | Local SQLite WAL files, in-process/host key storage, OS process isolation, filesystem, and clock. |

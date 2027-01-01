@@ -178,7 +178,7 @@ structure StructuralRefines (refined base : Policy) : Prop where
   prov_preserved : base.requireTrustedProvenance = true → refined.requireTrustedProvenance = true
 
 /-- Main Theorem (Structural-to-Semantic Soundness):
-    The algebraic check used by `tcb-rs` and `verbound_kernel` implies semantic refinement. -/
+    In this Lean model, `StructuralRefines` implies semantic `Refines` (this theorem applies to the Lean model and does not check the Python solver). -/
 theorem structural_refinement_sound {refined base : Policy}
     (hs : StructuralRefines refined base) : Refines refined base := by
   intro req hperm

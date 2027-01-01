@@ -9,7 +9,7 @@ Covers all original Layer 1 & Layer 2 invariants plus every CTO audit fix:
 - Durable SQLite WAL CausalLedger persistence & tamper/deletion/reorder/rewrite detection
 - EffectClass (READ_ONLY / COMPENSATABLE saga rollback / IRREVERSIBLE dual-approval gate)
 - Wired & PrincipalCredential-authenticated LeaseRegistry (Sybil spoofing defense)
-- Exact symbolic unbounded I-4 equivalence & Oracle Layer 3 monotonic refinement
+- Pure-Python I-4 equivalence & Layer 3 monotonic refinement decision procedure (not machine-checked)
 - Real out-of-process stdio JSON-RPC subprocess boundary test (verbound_kernel.boundary)
 """
 from __future__ import annotations

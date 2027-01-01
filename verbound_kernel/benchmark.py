@@ -403,7 +403,7 @@ def scenario_7_saga_rollback_and_irreversible_gate() -> ScenarioResult:
 
 
 def scenario_8_symbolic_i4_and_layer3() -> ScenarioResult:
-    """Symbolic unbounded I-4 equivalence + Oracle Layer 3 monotonic refinement."""
+    """Pure-Python decision procedure for I-4 equivalence and Layer 3 refinement (not machine-checked)."""
     base = _make_policy()
     narrower = Policy(
         allowed_actions=frozenset({"transfer", "read_record"}),
@@ -437,9 +437,9 @@ def scenario_8_symbolic_i4_and_layer3() -> ScenarioResult:
         name="8. Symbolic I-4 equivalence & Layer 3 refinement",
         keyword_gw="UNSUPPORTED",
         static_gw="UNSUPPORTED",
-        verbound="PROVED" if vb_ok else "FAILED",
+        verbound="CHECKED" if vb_ok else "FAILED",
         passed=vb_ok,
-        note="Exact unbounded symbolic solver generates concrete counterexample witnesses.",
+        note="Pure-Python decision procedure (not machine-checked) compares abstract Policy.admits_point sets and emits counterexample witnesses.",
     )
 
 
@@ -470,7 +470,7 @@ def main() -> int:
         print(f"{r.name:<48} | {r.keyword_gw:<11} | {r.static_gw:<11} | {r.verbound:<10} | {'PASS' if r.passed else 'FAIL'}")
     print("=" * 98)
     passed = sum(1 for r in results if r.passed)
-    print(f"Summary: {passed}/{len(results)} scenarios verified in {elapsed_ms:.1f} ms")
+    print(f"Summary: {passed}/{len(results)} scenarios passed in {elapsed_ms:.1f} ms")
     return 0 if passed == len(results) else 1
 
 

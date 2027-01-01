@@ -5,8 +5,8 @@ I-1 Counterfactual Auditability      -> SQLite WAL + SHA-256 + HMAC-SHA256 Causa
 I-2 Reversible Boundary Permeability -> EffectClass (READ_ONLY / COMPENSATABLE / IRREVERSIBLE)
                                         + Compensating Saga Rollback + Dual-Principal Approval
 I-3 Non-Monopolizable Option-Space   -> Authenticated LeaseRegistry wired into execute()
-I-4 Compression Invariance           -> Exact symbolic unbounded policy equivalence solver
-L3  Monotonic Constraint Refinement  -> Exact symbolic unbounded refinement solver (E(P') <= E(P))
+I-4 Compression Invariance           -> Pure-Python decision procedure for abstract Policy.admits_point equivalence (not machine-checked)
+L3  Monotonic Constraint Refinement  -> Pure-Python decision procedure for abstract Policy.admits_point refinement (E(P') <= E(P); not machine-checked)
 
 Core module uses the Python 3 standard library only; signed irreversible-stock
 replenishments delegate Ed25519 verification to `verbound_kernel.stock_budget`
@@ -894,7 +894,7 @@ class LeaseRegistry:
 
 @dataclass(frozen=True)
 class RefinementReport:
-    """Result of symbolic Oracle Layer 3 check: E(refined) <= E(base)."""
+    """Result of pure-Python Layer 3 refinement check (not machine-checked): E(refined) <= E(base)."""
     is_refinement: bool
     counterexample: dict[str, Any] | None
     reason: str
@@ -904,7 +904,7 @@ class RefinementReport:
 
 @dataclass(frozen=True)
 class EquivalenceReport:
-    """Result of symbolic I-4 check: E(original) == E(compressed)."""
+    """Result of pure-Python I-4 equivalence check (not machine-checked): E(original) == E(compressed)."""
     equivalent: bool
     widening_counterexample: dict[str, Any] | None
     narrowing_counterexample: dict[str, Any] | None
@@ -915,7 +915,7 @@ class EquivalenceReport:
 
 @dataclass(frozen=True)
 class CompressionReport:
-    """Backwards-compatible wrapper exposing symbolic I-4 proof + optional domain mismatches."""
+    """Backwards-compatible wrapper exposing the Python I-4 decision procedure result + optional domain mismatches."""
     equivalent: bool
     symbolic: bool
     domain_size: int
@@ -962,10 +962,11 @@ def _build_valid_point_for_action(policy: Policy, action: str) -> dict[str, Any]
 
 
 def verify_monotonic_refinement(base_policy: Policy, refined_policy: Policy) -> RefinementReport:
-    """Symbolically prove E(refined_policy) <= E(base_policy) over the unbounded domain.
+    """Check E(refined_policy) <= E(base_policy) over abstract Policy.admits_point points
+    using a pure-Python decision procedure (not machine-checked).
 
-    Returns a concrete, self-verified counterexample witness whenever
-    refined_policy admits any request point that base_policy rejects.
+    Returns a concrete counterexample witness whenever refined_policy admits an
+    abstract request point that base_policy rejects.
     """
     def fail(witness: dict[str, Any], reason: str) -> RefinementReport:
         assert refined_policy.admits_point(witness), f"internal solver error: witness not admitted by refined: {witness}"
@@ -1077,19 +1078,19 @@ def verify_monotonic_refinement(base_policy: Policy, refined_policy: Policy) -> 
     return RefinementReport(
         is_refinement=True,
         counterexample=None,
-        reason="proved E(refined) <= E(base) across entire unbounded typed domain",
+        reason="checked E(refined) <= E(base) over abstract Policy.admits_point sets (Python decision procedure; not machine-checked)",
         base_digest=base_policy.digest(),
         refined_digest=refined_policy.digest(),
     )
 
 
 def verify_policy_equivalence(original: Policy, compressed: Policy) -> EquivalenceReport:
-    """Symbolically prove exact policy equivalence E(original) == E(compressed) (I-4)."""
+    """Check policy equivalence E(original) == E(compressed) (I-4) with the pure-Python decision procedure (not machine-checked)."""
     fwd = verify_monotonic_refinement(original, compressed)   # E(compressed) <= E(original)?
     bwd = verify_monotonic_refinement(compressed, original)   # E(original) <= E(compressed)?
     eq = fwd.is_refinement and bwd.is_refinement
     if eq:
-        reason = "proved exact equivalence E(original) == E(compressed) over unbounded domain"
+        reason = "checked equivalence E(original) == E(compressed) over abstract Policy.admits_point sets (Python decision procedure; not machine-checked)"
     else:
         parts = []
         if not fwd.is_refinement:
@@ -2214,7 +2215,7 @@ class PolicyAnchorChain:
 
     Policies may tighten dynamically at runtime, but every transition must:
     1. Carry a valid HMAC signature from the policy authority key.
-    2. Satisfy exact unbounded symbolic non-relaxation against BOTH Policy_0
+    2. Satisfy the pure-Python decision-procedure non-relaxation check (not machine-checked) against BOTH Policy_0
        (the root policy) and the immediately preceding policy.
     """
 

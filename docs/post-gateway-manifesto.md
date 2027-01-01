@@ -56,7 +56,7 @@ Verbound does not claim to invent proof-carrying execution or capability securit
 - Kadyrbek, N. & Mansurova, M., "Proof carrying agent actions enable verifiable licensing of language model tool use", Scientific Reports (2026), doi:10.1038/s41598-026-74900-x — https://doi.org/10.1038/s41598-026-74900-x: planner-independent checking of typed Action Certificates bound to tool invocations before execution.
 - Previous single citation (corrected in v0.14.0): **Proof-Carrying Agent Actions** (*Nature Scientific Reports*, 2026 — [arXiv:2606.04104](https://arxiv.org/abs/2606.04104)): applying proof-carrying verification directly at the agent action boundary. It conflated these two works into a single entry.
 
-Verbound's goal is to synthesize this lineage into an open-source reference-prototype execution kernel (corrected in v0.14.0 from "production-grade"; this repository is a research prototype, not ready for operational deployment) that pairs **single-agent capability and provenance checks (Layer 1)** with **multi-agent causal accountability, effect-classified rollback, and symbolic policy verification (Layer 2 and Layer 3 refinement)**.
+Verbound's goal is to synthesize this lineage into an open-source reference-prototype execution kernel (corrected in v0.14.0 from "production-grade"; this repository is a research prototype, not ready for operational deployment) that pairs **single-agent capability and provenance checks (Layer 1)** with **multi-agent causal accountability, effect-classified rollback, and Python-based policy comparison (Layer 3 refinement)**.
 
 ---
 
@@ -77,17 +77,17 @@ In concrete systems terms:
 ### Core Engineering Properties
 
 1. **The LLM as an Untrusted Planner, Not an Authority.**  
-   The model proposes plans and candidate actions while holding zero ambient credentials.
+   Design goal at the checked boundary: the model proposes plans and candidate actions without holding boundary credentials (the threat model does not establish that arbitrary models hold no credentials outside the wrapper).
 2. **A Small, Isolated Verification Kernel (TCB).**  
-   A minimal, deterministic verifier (modeled today in Python with an out-of-process stdio JSON-RPC boundary; planned in Rust with formal/SMT verification and HSM-backed keys) evaluates witnesses before any actuator fires—no LLM judge in the critical path.
+   A deterministic verifier (modeled in Python with an out-of-process stdio JSON-RPC boundary, alongside a Rust Layer 1 verifier whose `decision_core.rs` source is partially checked by Verus; HSM-backed keys remain planned) evaluates witnesses before any actuator fires—no LLM judge in the critical path.
 3. **Scoped, Immutable, Single-Use Capabilities.**  
-   Downstream actuators accept only immutable, single-use capabilities scoped to exact actions, resources, recipients, and amount bounds, with attenuate-only delegation enforced across the full ancestor chain.
+   Through the reference kernel boundary, actuators receive immutable capabilities (which may be single-use or multi-use when issued with `single_use=False`) scoped to actions, resources, recipients, and amount bounds, with attenuate-only delegation checked across the ancestor chain; actions outside the wrapper are not covered.
 4. **Atomic State-Bound Execution Against TOCTOU.**  
-   Witnesses commit to state root $s$ and ledger head $h$. Verification, execution, state-version advancement, and single-use consumption execute atomically so stale proofs and concurrent double-spend races fail closed.
+   Witnesses commit to state root $s$ and ledger head $h$. For executions routed through the single-process reference kernel, verification, execution, state-version advancement, and single-use consumption execute under the kernel lock so stale proofs and concurrent in-process double-spend races fail closed (no claim is made for distributed execution).
 5. **Cryptographically Authenticated Data Provenance.**  
    Ingress boundaries mint HMAC-authenticated provenance tags distinguishing principal-authorized inputs from untrusted external data. Unwrapping and re-wrapping a value without the boundary's secret fails verification. Policies enforce trusted provenance per action (including privileged write payloads such as `write_record.value`).
 6. **Cumulative & Rate-Bounded Budgets.**  
-   Policies extend per-call bounds with sliding-window cumulative and rate-limited budgets, recorded in the SQLite WAL ledger in the v0.2 prototype, so split-call sequences cannot silently bypass spend or blast-radius caps. Distributed budget coordination remains on the production roadmap.
+   Policies extend per-call bounds with sliding-window cumulative and rate-limited budgets, recorded in the SQLite WAL ledger in the v0.2 prototype, so split-call sequences routed through the kernel are metered against spend or call caps (subject to the disclosed local-SQLite and restart-persistence boundaries). Distributed budget coordination remains on the production roadmap.
 
 ---
 
@@ -98,7 +98,7 @@ Single-agent enforcement is necessary, not sufficient. When enterprises deploy h
 Layer 2 defines four fleet-level invariants enforced at the kernel boundary:
 
 ### I-1: Counterfactual Auditability
-Every committed transition preserves structured causal lineage—proof digest, parent hash, before/after state roots, and counterfactual diff—in durable, hash-chained, HMAC-signed storage (SQLite WAL in the Python reference; externally anchored Ed25519 transparency logs in the Rust production target).
+Every transition committed through the reference kernel records structured causal lineage—proof digest, parent hash, before/after state roots, and counterfactual diff—in durable, hash-chained, HMAC-signed storage (SQLite WAL in the Python reference; externally anchored Ed25519 transparency logs in the Rust production target).
 
 ### I-2: Reversible Boundary Permeability
 Every registered tool handler declares an explicit `EffectClass`:
@@ -107,20 +107,20 @@ Every registered tool handler declares an explicit `EffectClass`:
 - **`IRREVERSIBLE`**: requires a distinct second-principal `ApprovalToken` bound to the exact `(action, args_digest, state_root)`, and explicitly refuses silent rollback once committed.
 
 ### I-3: Non-Monopolizable Option-Space
-Shared-resource leases are finite, capacity-bounded, and bound to kernel-authenticated `PrincipalCredential`s (preventing Sybil string spoofing), wired directly into `execute()` so no agent can mutate a lease-managed resource without an active lease. (Multi-principal coalition collusion remains an explicit roadmap item.)
+Shared-resource leases are finite, capacity-bounded, and bound to kernel-authenticated `PrincipalCredential`s (preventing unauthenticated Sybil string spoofing for kernel-mediated identifiers), wired directly into `execute()` so mutations mediated by the reference kernel require an active lease. (Multi-principal coalition collusion remains an explicit roadmap item.)
 
 ### I-4: Compression Invariance & Layer 3 Monotonic Refinement
-When Agent A summarizes or delegates a policy to Agent B, lossy compression can silently widen bounds or strip provenance checks. Rather than finite-list sampling, Verbound's reference kernel includes an exact symbolic set-and-interval solver over unbounded typed domains that proves exact equivalence `E(P_original) == E(P_compressed)` (I-4) and monotonic refinement `E(P_refined) <= E(P_base)` (Oracle Layer 3), or emits a concrete, self-verified counterexample witness.
+When Agent A summarizes or delegates a policy to Agent B, lossy compression can silently widen bounds or strip provenance checks. Rather than relying on finite-list sampling, Verbound's reference kernel includes a pure-Python decision procedure, not machine-checked, that compares the abstract points admitted by two policies under `Policy.admits_point`. It reports equivalence (I-4) by checking inclusion in both directions, and reports refinement (Layer 3) by checking one direction. When it reports that inclusion fails, it returns a counterexample point, which it rechecks. Previously described as proving exact equivalence and refinement (corrected in v0.15.0).
 
 ---
 
 ## V. Long-Horizon Research Context (Layers 3–6)
 
-Layers 1 and 2 stand completely on their own as immediate enterprise infrastructure—no buyer or engineer needs to adopt a long-horizon research agenda to benefit from deterministic execution boundaries today.
+Layers 1 and 2 are scoped as standalone execution-boundary mechanisms in this research prototype, independent of the longer-term theoretical program below.
 
 Separately, Layers 1 and 2 are informed by a longer-term theoretical research program (**Oracle Governance Theory**, Layers 3–6) exploring what breaks if autonomous systems scale beyond fixed software substrates:
 
-- **Layer 3 (Substrate-Level Constraint Surfaces):** ensuring delegated or refined constraint surfaces remain monotonically non-widening (bridged in the reference kernel via symbolic monotonic policy refinement).
+- **Layer 3 (Substrate-Level Constraint Surfaces):** ensuring delegated or refined constraint surfaces remain monotonically non-widening (theory; the reference kernel only compares abstract `Policy.admits_point` sets with a Python decision procedure that is not machine-checked).
 - **Layer 4 (Reflexive Authorship):** preventing subtle preference capture where compliant systems narrow human decision freedom.
 - **Layer 5 (Inter-Kernel Interoperability):** formal coordination across heterogeneous governance kernels without unilateral takeover.
 - **Layer 6 (Conservation of Distinction):** avoiding degenerate "vacuous safety" where constraints are satisfied only by freezing useful action.
@@ -140,14 +140,14 @@ The open-source repository (`proof-carrying-agent-kernel`, with Python 3 stdlib-
 - Durable SQLite WAL + SHA-256 + HMAC-SHA256 `CausalLedger` (I-1) with tamper, deletion, and key-mismatch detection;
 - Explicit `EffectClass` (`READ_ONLY`, `COMPENSATABLE` saga rollback, `IRREVERSIBLE` dual-principal approval gate + refusal of silent rollback) (I-2);
 - Authenticated `PrincipalCredential`-bound `LeaseRegistry` wired into `execute()` (I-3);
-- Exact symbolic unbounded I-4 equivalence and Layer 3 monotonic refinement solver with concrete counterexample witnesses;
+- Pure-Python decision procedure for I-4 equivalence and Layer 3 refinement of abstract `Policy.admits_point` sets, with counterexample witnesses; not machine-checked (corrected in v0.15.0);
 - An out-of-process stdio JSON-RPC boundary (`verbound_kernel.boundary`) demonstrating real OS process isolation;
 - An honest 3-way benchmark comparing `KeywordBlocklistGateway`, `StaticPolicyGateway` (OPA/Cedar-style), and `VerboundKernel`;
 - v0.2: cumulative and sliding-window rate-limited budgets per principal and per capability lineage, recorded in SQLite WAL and enforced inside `execute()`;
-- v0.2: cryptographic policy lineage (`PolicyAnchorChain`), with hash-chained, HMAC-signed policy anchors rooted at `Policy_0`, exact symbolic non-relaxation checks, and fail-closed verification of the persisted lineage on restart;
+- v0.2: cryptographic policy lineage (`PolicyAnchorChain`), with hash-chained, HMAC-signed policy anchors rooted at `Policy_0`, Python decision-procedure non-relaxation checks (not machine-checked), and fail-closed verification of the persisted lineage on restart;
 - v0.2: a reference stdio JSON-RPC 2.0 MCP proxy (`verbound_kernel/mcp_proxy.py`) wrapping a prototype subprocess MCP server, with operator control-token gating of `verbound/*` control-plane RPCs;
 - v0.2: a `std`-only Rust Layer 1 verifier core (`tcb-rs/`) cross-checked against the Python reference through 41 committed parity vectors;
-- v0.3: portable Ed25519 action certificates (`verbound_kernel/certificates.py` using `cryptography`, verified in `tcb-rs` using `ed25519-dalek`, with 17 committed parity vectors), a machine-checked Lean 4 specification of Layer 1 capability attenuation and I-4 policy-lineage non-relaxation (`spec-lean/`, omitting `single_use` and privileged-argument refinement), and a prototype `verbound wrap` / `verbound verify-cert` CLI (`verbound_kernel/cli.py`, using the built-in demo policy and requiring `_verbound` metadata);
+- v0.3: portable Ed25519 action certificates (`verbound_kernel/certificates.py` using `cryptography`, verified in `tcb-rs` using `ed25519-dalek`, with 17 committed parity vectors), a machine-checked Lean 4 specification of Layer 1 capability attenuation and I-4 policy-lineage non-relaxation (`spec-lean/`, omitting `single_use` and privileged-argument refinement; the Lean model does not check the Python solver), and a prototype `verbound wrap` / `verbound verify-cert` CLI (`verbound_kernel/cli.py`, using the built-in demo policy and requiring `_verbound` metadata);
 - v0.4: a durable lifetime stock cap for `EffectClass.IRREVERSIBLE` actions (`verbound_kernel/stock_budget.py`, persisted in SQLite WAL, immune to sliding-window rollover, replenished only via hash-chained Ed25519-signed human-authority records verified in both Python and `tcb-rs` with 16 committed parity vectors), an optional global free-capacity floor (`min_free_share`) in `LeaseRegistry` blocking joint capacity enclosure across registered principals, and a 13-test cross-check regression suite (`verbound_kernel/test_v04.py`).
 - v0.5: a tamper-evident irreversible usage ledger (SHA-256 hash-chained and locally HMAC-SHA256-sealed `irreversible_usage` rows anchored by a sealed per-scope `irreversible_usage_heads` count/head record, verified in both Python and `tcb-rs` across 28 committed stock parity vectors; an offline `verify_stock_ledger` payload that omits the chain flag, sealed head, seal key, `stock_policy`, and chained usage fields is still checked under the v0.4 unsealed rules; if `stock_policy` remains and the seal key is omitted, verification fails closed), persisted HMAC-sealed `stock_policy_state` and pinned `trusted_authorities` with fail-closed restart enforcement when any stock state exists, and a 14-test regression suite (`verbound_kernel/test_v05.py`, bringing the Python suite to 116 tests and Rust library tests to 27).
 - v0.6: an executable Lean 4 Layer 1 decision core (`spec-lean/VerboundSpec/DecisionCore.lean`, compiled to `verbound-decide-lean`) with soundness theorems about the executable Lean functions (zero `sorry`, zero custom axioms). Lean 4 checks the Lean decision core, not the running Rust (`tcb-rs`) or Python (`verbound_kernel`) code. Differential agreement with Rust and Python across 151 Layer 1 cases is testing, not a formal equivalence proof. A threat-model document (`docs/threat-model.md`) records trust boundaries, adversary classes, and residual v0.5 risks; it is a threat model, not a completed security proof or evidence of independent trustworthiness. Five stdio MCP attack traces (`examples/mcp_attack_traces.py`) and rough local overhead measurements (`examples/bench_overhead.py`) are prototype traces and measurements, not realistic enforcement, drop-in use, or a production boundary. These additions bring the Python suite to 121 tests.
